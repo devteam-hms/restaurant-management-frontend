@@ -21,6 +21,7 @@ import { BillItem } from '@/types/bill';
 import { Card } from '@/components/common/Card';
 import { Button } from '@/components/common/Button';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/common/Badge';
+import { NearbyRestaurantsSection } from '@/components/customer/NearbyRestaurantsSection';
 import { formatCurrency, formatDate } from '@/lib/utils';
 
 export const CustomerOverviewPage: React.FC = () => {
@@ -212,6 +213,9 @@ export const CustomerOverviewPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Nearby Restaurants Discovery Section */}
+      <NearbyRestaurantsSection />
 
       {/* Recent Activity Table */}
       <div className="space-y-4">
