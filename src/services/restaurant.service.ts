@@ -380,6 +380,22 @@ export const restaurantService = {
       throw new Error(extractErrorMessage(err));
     }
   },
+
+  /**
+   * Reverse geocode GPS coordinates to a friendly place name
+   * GET /restaurants/reverse-geocode
+   */
+  async reverseGeocode(latitude: number, longitude: number): Promise<string> {
+    try {
+      const response = await apiClient.get<{ success: boolean; locality: string }>(
+        '/restaurants/reverse-geocode',
+        { params: { latitude, longitude } }
+      );
+      return response.data?.locality || `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+    } catch {
+      return `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+    }
+  },
 };
 
 /**

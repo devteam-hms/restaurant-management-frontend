@@ -21,10 +21,10 @@ import {
 import { GroupedNearbyRestaurant } from '@/types/restaurant';
 
 const PRESET_LOCATIONS = [
-  'Kaikhali, Kolkata',
+  'Ajoynagar, Kolkata',
   'Mukundapur, Kolkata',
+  'Kaikhali, Kolkata',
   'Garia, Kolkata',
-  'Raiganj',
 ];
 
 const DEFAULT_FALLBACK_IMAGES = [
@@ -44,6 +44,40 @@ export const NearbyRestaurantsSection: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
 
+  // Active GPS Coordinates & Mode State
+  const [selectedCoords, setSelectedCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [isLiveLocationActive, setIsLiveLocationActive] = useState(false);
+  const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null);
+
+  // Execute search by GPS coordinates
+  const handleSearchByCoordinates = async (
+    coords: { latitude: number; longitude: number },
+    radius: number = selectedRadius,
+    displayLabel?: string
+  ) => {
+    setIsLoading(true);
+    setErrorMessage(null);
+    setHasSearched(true);
+
+    try {
+      const response = await restaurantService.getNearbyRestaurants({
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        radius_km: radius,
+      });
+
+      const grouped = groupNearbyRestaurants(response.restaurants || []);
+      setResults(grouped);
+      const label = displayLabel || response.search_location || `Coordinates (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)})`;
+      setSearchLocationLabel(label);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Unable to find restaurants near your current GPS coordinates.');
+      setResults([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // Perform search by place name
   const handleSearchByPlace = async (place: string, radius: number = selectedRadius) => {
     const trimmed = place.trim();
@@ -52,9 +86,24 @@ export const NearbyRestaurantsSection: React.FC = () => {
       return;
     }
 
+    // Check if input contains embedded coordinates like "(22.4899, 88.3951)" or "22.4899, 88.3951"
+    const coordMatch = trimmed.match(/\(?\s*(-?\d{1,2}\.\d+)\s*[,;\s]+\s*(-?\d{1,3}\.\d+)\s*\)?/);
+    if (coordMatch) {
+      const lat = parseFloat(coordMatch[1]);
+      const lon = parseFloat(coordMatch[2]);
+      if (isFinite(lat) && isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+        const coords = { latitude: lat, longitude: lon };
+        setSelectedCoords(coords);
+        setIsLiveLocationActive(true);
+        return handleSearchByCoordinates(coords, radius, trimmed);
+      }
+    }
+
     setIsLoading(true);
     setErrorMessage(null);
     setHasSearched(true);
+    setSelectedCoords(null);
+    setIsLiveLocationActive(false);
 
     try {
       const response = await restaurantService.getNearbyRestaurants({
@@ -70,7 +119,7 @@ export const NearbyRestaurantsSection: React.FC = () => {
       const rawMsg = err.message || '';
       if (rawMsg.toLowerCase().includes('not found') || rawMsg.toLowerCase().includes('resolve') || rawMsg.toLowerCase().includes('unrecognized')) {
         setErrorMessage(
-          `Could not locate "${trimmed}". Please try entering a known city or neighborhood name (e.g. "Salt Lake, Kolkata", "Kaikhali").`
+          `Could not locate "${trimmed}". Please try entering a known city or neighborhood name (e.g. "Ajoynagar, Kolkata", "Mukundapur", "Kaikhali").`
         );
       } else {
         setErrorMessage(rawMsg || 'Unable to fetch nearby restaurants at this time.');
@@ -81,10 +130,10 @@ export const NearbyRestaurantsSection: React.FC = () => {
     }
   };
 
-  // Perform search by GPS coordinates (HTML5 Geolocation)
+  // Perform live location detection (HTML5 Geolocation)
   const handleDetectLocation = () => {
     if (!navigator.geolocation) {
-      setErrorMessage('Geolocation is not supported by your browser. Please enter your location manually.');
+      setErrorMessage('Unable to determine your current location. Please try again.');
       return;
     }
 
@@ -94,7 +143,42 @@ export const NearbyRestaurantsSection: React.FC = () => {
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const { latitude, longitude } = pos.coords;
+        const { latitude, longitude, accuracy } = pos.coords;
+
+        // Step 4: Validate coordinates
+        if (
+          !isFinite(latitude) ||
+          !isFinite(longitude) ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180
+        ) {
+          setIsDetectingLocation(false);
+          setErrorMessage('Unable to determine your current location. Please try again.');
+          return;
+        }
+
+        const coords = { latitude, longitude };
+        setSelectedCoords(coords);
+        setIsLiveLocationActive(true);
+        setLocationAccuracy(accuracy || null);
+
+        // Step 5: Reverse geocoding to identify nearest recognizable locality
+        let friendlyAddress = '';
+        try {
+          friendlyAddress = await restaurantService.reverseGeocode(latitude, longitude);
+        } catch {
+          // Reverse-geocoding failure must not discard valid GPS coordinates
+          friendlyAddress = `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+        }
+
+        // Step 6: Location input displays a user-friendly address
+        const displayAddress = friendlyAddress || `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+        setSearchInput(displayAddress);
+        setSearchLocationLabel(displayAddress);
+
+        // Step 8 & 9: Backend receives actual latitude, longitude, and selected radius
         try {
           setIsLoading(true);
           const response = await restaurantService.getNearbyRestaurants({
@@ -105,9 +189,11 @@ export const NearbyRestaurantsSection: React.FC = () => {
 
           const grouped = groupNearbyRestaurants(response.restaurants || []);
           setResults(grouped);
-          const resolvedName = response.search_location || `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
-          setSearchLocationLabel(resolvedName);
-          setSearchInput(resolvedName);
+
+          if (response.search_location && !friendlyAddress) {
+            setSearchInput(response.search_location);
+            setSearchLocationLabel(response.search_location);
+          }
         } catch (err: any) {
           setErrorMessage(err.message || 'Unable to find restaurants near your current GPS coordinates.');
           setResults([]);
@@ -119,15 +205,13 @@ export const NearbyRestaurantsSection: React.FC = () => {
       (err) => {
         setIsDetectingLocation(false);
         if (err.code === err.PERMISSION_DENIED) {
-          setErrorMessage(
-            'Location access was denied. Please enter a place name manually or enable location permissions in your browser.'
-          );
+          setErrorMessage('Location permission denied. Please enable location access in your browser.');
         } else if (err.code === err.POSITION_UNAVAILABLE) {
-          setErrorMessage('Location information is currently unavailable. Please enter your location manually.');
+          setErrorMessage('Unable to determine your current location. Please try again.');
         } else if (err.code === err.TIMEOUT) {
-          setErrorMessage('Location request timed out. Please try again or type a place name.');
+          setErrorMessage('Location request timed out. Please try again.');
         } else {
-          setErrorMessage('Could not retrieve your location. Please enter a place name manually.');
+          setErrorMessage('Unable to determine your current location. Please try again.');
         }
       },
       { timeout: 15000, enableHighAccuracy: true, maximumAge: 0 }
@@ -137,21 +221,26 @@ export const NearbyRestaurantsSection: React.FC = () => {
   // Quick search presets or form submission
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    handleSearchByPlace(searchInput);
+    if (isLiveLocationActive && selectedCoords) {
+      handleSearchByCoordinates(selectedCoords, selectedRadius, searchInput);
+    } else {
+      handleSearchByPlace(searchInput, selectedRadius);
+    }
   };
 
   // Change radius
   const handleRadiusChange = (radius: number) => {
     setSelectedRadius(radius);
-    if (searchInput.trim()) {
+    if (isLiveLocationActive && selectedCoords) {
+      handleSearchByCoordinates(selectedCoords, radius, searchLocationLabel);
+    } else if (searchInput.trim()) {
       handleSearchByPlace(searchInput, radius);
     }
   };
 
-  // Default initial nearby discovery on mount if none yet
+  // Default initial nearby discovery on mount
   useEffect(() => {
-    // Search with default first preset so customer immediately sees nearby venues
-    handleSearchByPlace('Kaikhali, Kolkata', 3.0);
+    handleSearchByPlace('Ajoynagar, Kolkata', 3.0);
   }, []);
 
   return (
@@ -189,8 +278,13 @@ export const NearbyRestaurantsSection: React.FC = () => {
             <input
               type="text"
               value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Enter location or place name (e.g. Kaikhali, Salt Lake, Mukundapur)..."
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setSelectedCoords(null);
+                setIsLiveLocationActive(false);
+                setLocationAccuracy(null);
+              }}
+              placeholder="Enter location or place name (e.g. Ajoynagar, Mukundapur, Kaikhali)..."
               className="w-full h-11 pl-10 pr-4 text-xs sm:text-sm rounded-xl border border-border bg-surface-secondary/50 text-foreground placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-all"
             />
           </div>
@@ -225,6 +319,22 @@ export const NearbyRestaurantsSection: React.FC = () => {
             </Button>
           </div>
         </form>
+
+        {/* Live GPS Active Feedback */}
+        {isLiveLocationActive && selectedCoords && (
+          <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-xl bg-primary/10 border border-primary/20 text-xs text-foreground font-light">
+            <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="font-medium text-foreground">Live Location Active:</span>
+            <span className="font-mono text-muted text-[11px]">
+              {selectedCoords.latitude.toFixed(4)}° N, {selectedCoords.longitude.toFixed(4)}° E
+            </span>
+            {locationAccuracy && locationAccuracy > 3000 && (
+              <span className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200/60">
+                Network Wi-Fi/ISP fix (±{(locationAccuracy / 1000).toFixed(0)} km accuracy)
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Quick Location Presets & Radius Selectors */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-muted border-t border-border/50">
