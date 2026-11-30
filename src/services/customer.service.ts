@@ -323,9 +323,14 @@ export const customerService = {
       restaurant_id?: string;
       branch_id?: string;
     }
-  ): Promise<{ message: string }> {
+  ): Promise<{ message: string; status?: string; delivery_status?: string; delivery_error?: string }> {
     try {
-      const response = await apiClient.post<{ message: string }>(
+      const response = await apiClient.post<{
+        message: string;
+        status?: string;
+        delivery_status?: string;
+        delivery_error?: string;
+      }>(
         `/tenants/${encodeURIComponent(tenantId)}/invitations`,
         {
           email: payload.email.trim(),
@@ -335,6 +340,15 @@ export const customerService = {
           branch_id: payload.branch_id || undefined,
         }
       );
+
+      if (response.data.status === 'FAILED' || response.data.delivery_status === 'FAILED') {
+        throw new Error(
+          response.data.delivery_error ||
+          response.data.message ||
+          'Unable to send invitation email. Please verify SMTP configuration.'
+        );
+      }
+
       return response.data;
     } catch (err: any) {
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
@@ -342,6 +356,8 @@ export const customerService = {
       if (isNetworkErr && enableMock) {
         return {
           message: `Invitation dispatched to ${payload.email} for ${payload.full_name} with role ${payload.role}.`,
+          status: 'SENT',
+          delivery_status: 'SENT',
         };
       }
       throw new Error(extractErrorMessage(err));

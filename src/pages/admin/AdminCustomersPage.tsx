@@ -211,8 +211,8 @@ export const AdminCustomersPage: React.FC = () => {
       });
 
       success(
-        'Invitation Dispatched',
-        `Keycloak verification invitation sent to ${inviteEmail} for ${inviteFullName} (${inviteRole}).`
+        'Invitation Email Sent',
+        `Invitation email sent successfully to ${inviteEmail} for ${inviteFullName} (${inviteRole}).`
       );
       setInviteModalOpen(false);
       setInviteFullName('');
@@ -221,7 +221,8 @@ export const AdminCustomersPage: React.FC = () => {
       setInviteRestaurantId('');
       setInviteBranchId('');
     } catch (e: any) {
-      toastError('Invitation Failed', e.message);
+      const errMsg = e.message || 'Unable to send invitation email. Please try again.';
+      toastError('Unable to send invitation email', errMsg);
     } finally {
       setIsInviting(false);
     }
