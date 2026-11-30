@@ -24,7 +24,7 @@ const PRESET_LOCATIONS = [
   'Kaikhali, Kolkata',
   'Mukundapur, Kolkata',
   'Garia, Kolkata',
-  'Salt Lake, Kolkata',
+  'Raiganj',
 ];
 
 const DEFAULT_FALLBACK_IMAGES = [
@@ -105,8 +105,9 @@ export const NearbyRestaurantsSection: React.FC = () => {
 
           const grouped = groupNearbyRestaurants(response.restaurants || []);
           setResults(grouped);
-          setSearchLocationLabel(`Your Coordinates (${latitude.toFixed(3)}, ${longitude.toFixed(3)})`);
-          setSearchInput(`Coordinates (${latitude.toFixed(3)}, ${longitude.toFixed(3)})`);
+          const resolvedName = response.search_location || `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+          setSearchLocationLabel(resolvedName);
+          setSearchInput(resolvedName);
         } catch (err: any) {
           setErrorMessage(err.message || 'Unable to find restaurants near your current GPS coordinates.');
           setResults([]);
@@ -129,7 +130,7 @@ export const NearbyRestaurantsSection: React.FC = () => {
           setErrorMessage('Could not retrieve your location. Please enter a place name manually.');
         }
       },
-      { timeout: 10000, enableHighAccuracy: true }
+      { timeout: 15000, enableHighAccuracy: true, maximumAge: 0 }
     );
   };
 
@@ -418,7 +419,7 @@ export const NearbyRestaurantsSection: React.FC = () => {
 
       {/* Meaningful Empty State */}
       {!isLoading && hasSearched && results.length === 0 && !errorMessage && (
-        <div className="p-10 rounded-2xl bg-surface border border-border text-center space-y-3">
+        <div className="p-10 rounded-2xl bg-surface border border-border text-center space-y-4">
           <div className="w-12 h-12 rounded-full bg-surface-secondary flex items-center justify-center mx-auto text-muted">
             <UtensilsCrossed className="w-6 h-6 opacity-40" />
           </div>
@@ -426,8 +427,30 @@ export const NearbyRestaurantsSection: React.FC = () => {
             No Restaurants Found Within {selectedRadius} km
           </h4>
           <p className="text-xs text-muted max-w-md mx-auto font-light leading-relaxed">
-            No restaurant branches match within a {selectedRadius} km radius of "{searchLocationLabel}". Try typing another area, selecting a wider radius (e.g. 5 km or 10 km), or click "Use My Location".
+            No restaurant branches match within a {selectedRadius} km radius of "{searchLocationLabel}". Try selecting a wider search radius below, or try searching for a different neighborhood.
           </p>
+          {selectedRadius < 10 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              {selectedRadius < 5 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleRadiusChange(5.0)}
+                  className="text-xs border-border/80"
+                >
+                  Expand Search to 5 km
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => handleRadiusChange(10.0)}
+                className="text-xs shadow-gold-glow"
+              >
+                Expand Search to 10 km
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </section>
