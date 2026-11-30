@@ -99,10 +99,10 @@ export const AdminUsersPage: React.FC = () => {
   // Resolve target tenant ID
   const getActiveTenantId = useCallback(async (): Promise<string> => {
     let tid = tenant?.tenant_id || user?.tenant_id || TokenStorage.getCurrentTenantId();
-    if (tid && tid !== 'global') return tid;
+    if (tid && tid !== 'global' && tid !== 'tenant-rms-001') return tid;
 
     try {
-      const res = await tenantService.getTenants({ page: 1, limit: 1 });
+      const res = await tenantService.getTenants({ page: 1, limit: 10 });
       if (res.data && res.data.length > 0) {
         tid = res.data[0].tenant_id;
         TokenStorage.setCurrentTenantId(tid);
@@ -111,7 +111,7 @@ export const AdminUsersPage: React.FC = () => {
     } catch {
       // ignore
     }
-    return 'tenant-rms-001';
+    return tid && tid !== 'global' && tid !== 'tenant-rms-001' ? tid : '';
   }, [tenant, user]);
 
   // Load User Management List and Summary Stats

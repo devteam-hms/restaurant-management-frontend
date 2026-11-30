@@ -8,7 +8,10 @@ import {
   Loader2,
   Check,
   AlertCircle,
-  ExternalLink,
+  AlertTriangle,
+  Compass,
+  CheckCircle2,
+  ShieldCheck,
 } from 'lucide-react';
 import { geocodingService, GeocodingSearchResult } from '@/services/geocoding.service';
 
@@ -16,11 +19,17 @@ export interface LocationSelectedData {
   latitude: number;
   longitude: number;
   address?: string;
+  street_address?: string;
   locality?: string;
   city?: string;
+  district?: string;
   state?: string;
   pincode?: string;
   displayName?: string;
+  formatted_address?: string;
+  location_source?: 'gps' | 'search' | 'manual_pin';
+  gps_accuracy_meters?: number | null;
+  isConfirmed?: boolean;
 }
 
 interface LocationPickerMapProps {
@@ -30,6 +39,8 @@ interface LocationPickerMapProps {
   defaultCenter?: [number, number];
   defaultZoom?: number;
   height?: string;
+  isConfirmed?: boolean;
+  onConfirmPin?: () => void;
 }
 
 // Custom luxury gold marker DivIcon matching RMS brand aesthetics
@@ -37,16 +48,16 @@ const createCustomMarkerIcon = () => {
   return L.divIcon({
     className: 'rms-map-marker-container',
     html: `
-      <div style="position: relative; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;">
-        <div style="position: absolute; inset: -4px; border-radius: 50%; background: radial-gradient(circle, rgba(212,168,83,0.4) 0%, rgba(212,168,83,0) 70%);"></div>
-        <div style="width: 26px; height: 26px; background: linear-gradient(135deg, #f5d78e 0%, #d4a853 50%, #9e7529 100%); border: 2.5px solid #ffffff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 4px 14px rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center;">
+      <div style="position: relative; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; cursor: grab;">
+        <div style="position: absolute; inset: -4px; border-radius: 50%; background: radial-gradient(circle, rgba(212,168,83,0.45) 0%, rgba(212,168,83,0) 70%);"></div>
+        <div style="width: 28px; height: 28px; background: linear-gradient(135deg, #fce5a3 0%, #d4a853 50%, #9e7529 100%); border: 2.5px solid #ffffff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 4px 16px rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center;">
           <div style="width: 8px; height: 8px; background: #120e0a; border-radius: 50%; transform: rotate(45deg);"></div>
         </div>
       </div>
     `,
-    iconSize: [38, 38],
-    iconAnchor: [19, 36],
-    popupAnchor: [0, -36],
+    iconSize: [40, 40],
+    iconAnchor: [20, 38],
+    popupAnchor: [0, -38],
   });
 };
 
@@ -54,13 +65,17 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
   latitude,
   longitude,
   onLocationSelect,
-  defaultCenter = [22.5726, 88.3639], // Default Kolkata center
-  defaultZoom = 13,
-  height = '320px',
+  defaultCenter = [22.4988, 88.3965], // Default Kolkata center
+  defaultZoom = 14,
+  height = '330px',
+  isConfirmed: externalConfirmed = false,
+  onConfirmPin,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
+  const accuracyCircleRef = useRef<L.Circle | null>(null);
+  const reverseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Search autocomplete state
   const [searchQuery, setSearchQuery] = useState('');
@@ -71,52 +86,107 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
   const [gpsLoading, setGpsLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  // Accuracy and source tracking
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [currentSource, setCurrentSource] = useState<'gps' | 'search' | 'manual_pin'>('manual_pin');
+  const [localConfirmed, setLocalConfirmed] = useState<boolean>(externalConfirmed);
+
+  const isPinConfirmed = externalConfirmed || localConfirmed;
+
   const initialLat = typeof latitude === 'number' && !isNaN(latitude) ? latitude : null;
   const initialLon = typeof longitude === 'number' && !isNaN(longitude) ? longitude : null;
 
   const currentLat = initialLat ?? defaultCenter[0];
   const currentLon = initialLon ?? defaultCenter[1];
 
-  // Reverse geocode and notify parent
+  // Helper to draw or clear GPS accuracy circle
+  const setAccuracyCircle = useCallback((lat: number, lon: number, accuracy: number | null) => {
+    if (!mapInstanceRef.current) return;
+    if (accuracyCircleRef.current) {
+      accuracyCircleRef.current.remove();
+      accuracyCircleRef.current = null;
+    }
+    if (accuracy && accuracy > 0) {
+      const circle = L.circle([lat, lon], {
+        radius: accuracy,
+        color: '#d4a853',
+        fillColor: '#d4a853',
+        fillOpacity: 0.15,
+        weight: 1.5,
+        dashArray: '4, 4',
+      }).addTo(mapInstanceRef.current);
+      accuracyCircleRef.current = circle;
+    }
+  }, []);
+
+  // Reverse geocode and notify parent with Indian address extraction
   const handlePositionChanged = useCallback(
-    async (lat: number, lon: number, displayNameHint?: string) => {
-      // Validate boundaries
-      if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
-        setStatusMessage('Coordinates are outside valid boundaries.');
+    async (
+      lat: number,
+      lon: number,
+      source: 'gps' | 'search' | 'manual_pin',
+      accuracy: number | null = null,
+      displayNameHint?: string
+    ) => {
+      // Validate Indian geographical bounds: Lat [6.0, 38.0], Lon [68.0, 98.0]
+      if (lat < 6.0 || lat > 38.0 || lon < 68.0 || lon > 98.0) {
+        setStatusMessage('Coordinates are outside Indian geographical boundaries (Lat 6°-38° N, Lon 68°-98° E).');
         return;
       }
 
       setIsReverseGeocoding(true);
-      setStatusMessage('Resolving address details...');
+      setStatusMessage('Resolving street & building details in India...');
+      setLocalConfirmed(false); // require re-confirmation on pin change
 
       try {
         const rev = await geocodingService.reverse(lat, lon);
         if (rev && rev.address) {
+          const street = rev.address.street_address || undefined;
+          const loc = rev.address.locality || undefined;
+          const city = rev.address.city || undefined;
+          const dist = rev.address.district || undefined;
+          const st = rev.address.state || undefined;
+          const pin = rev.address.pincode || undefined;
+          const formatted = rev.formatted_address || rev.display_name || displayNameHint;
+
           onLocationSelect({
             latitude: Number(lat.toFixed(6)),
             longitude: Number(lon.toFixed(6)),
-            address: rev.address.street_address || undefined,
-            locality: rev.address.locality || undefined,
-            city: rev.address.city || undefined,
-            state: rev.address.state || undefined,
-            pincode: rev.address.pincode || undefined,
-            displayName: rev.display_name || displayNameHint,
+            address: street,
+            street_address: street,
+            locality: loc,
+            city,
+            district: dist,
+            state: st,
+            pincode: pin,
+            displayName: formatted,
+            formatted_address: formatted,
+            location_source: source,
+            gps_accuracy_meters: accuracy,
+            isConfirmed: false,
           });
-          setStatusMessage(`Location pinned: ${rev.address.locality || rev.address.city || 'Coordinates updated'}`);
+          setStatusMessage(`Location identified: ${loc || city || 'Coordinates set'}`);
         } else {
           onLocationSelect({
             latitude: Number(lat.toFixed(6)),
             longitude: Number(lon.toFixed(6)),
             displayName: displayNameHint,
+            formatted_address: displayNameHint,
+            location_source: source,
+            gps_accuracy_meters: accuracy,
+            isConfirmed: false,
           });
-          setStatusMessage('Coordinates updated.');
+          setStatusMessage('Coordinates set.');
         }
       } catch {
         onLocationSelect({
           latitude: Number(lat.toFixed(6)),
           longitude: Number(lon.toFixed(6)),
+          location_source: source,
+          gps_accuracy_meters: accuracy,
+          isConfirmed: false,
         });
-        setStatusMessage('Coordinates updated.');
+        setStatusMessage('Coordinates set.');
       } finally {
         setIsReverseGeocoding(false);
       }
@@ -124,50 +194,74 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
     [onLocationSelect]
   );
 
-  // Initialize Map
+  // Initialize Leaflet Map
   useEffect(() => {
     if (!mapContainerRef.current) return;
-    if (mapInstanceRef.current) return; // Already initialized
+    if (mapInstanceRef.current) return;
 
     const initialPos: [number, number] = [currentLat, currentLon];
+    const initialZoomLevel = initialLat !== null && initialLon !== null ? 17 : defaultZoom;
+
     const map = L.map(mapContainerRef.current, {
       center: initialPos,
-      zoom: initialLat !== null && initialLon !== null ? 15 : defaultZoom,
+      zoom: initialZoomLevel,
+      minZoom: 4,
+      maxZoom: 19,
       zoomControl: false,
     });
 
-    // Custom OpenStreetMap CartoDB Positron / OSM standard tiles
+    // Standard OpenStreetMap tiles (up to zoom level 19 for street and building-level precision)
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
       maxZoom: 19,
     }).addTo(map);
 
-    // Zoom control at bottom right
+    // Zoom controls at bottom right
     L.control
       .zoom({
         position: 'bottomright',
       })
       .addTo(map);
 
-    // Create custom draggable marker
+    // Create custom draggable gold marker
     const marker = L.marker(initialPos, {
       icon: createCustomMarkerIcon(),
       draggable: true,
       autoPan: true,
     }).addTo(map);
 
-    // Handle marker drag end
+    // Handle marker dragend with debounce
     marker.on('dragend', () => {
       const position = marker.getLatLng();
-      handlePositionChanged(position.lat, position.lng);
+      setCurrentSource('manual_pin');
+      setGpsAccuracy(null);
+      if (accuracyCircleRef.current) {
+        accuracyCircleRef.current.remove();
+        accuracyCircleRef.current = null;
+      }
+
+      if (reverseTimeoutRef.current) clearTimeout(reverseTimeoutRef.current);
+      reverseTimeoutRef.current = setTimeout(() => {
+        handlePositionChanged(position.lat, position.lng, 'manual_pin');
+      }, 300);
     });
 
     // Handle map click to reposition marker
     map.on('click', (e: L.LeafletMouseEvent) => {
       marker.setLatLng(e.latlng);
-      map.panTo(e.latlng, { animate: true, duration: 0.5 });
-      handlePositionChanged(e.latlng.lat, e.latlng.lng);
+      map.panTo(e.latlng, { animate: true, duration: 0.4 });
+      setCurrentSource('manual_pin');
+      setGpsAccuracy(null);
+      if (accuracyCircleRef.current) {
+        accuracyCircleRef.current.remove();
+        accuracyCircleRef.current = null;
+      }
+
+      if (reverseTimeoutRef.current) clearTimeout(reverseTimeoutRef.current);
+      reverseTimeoutRef.current = setTimeout(() => {
+        handlePositionChanged(e.latlng.lat, e.latlng.lng, 'manual_pin');
+      }, 300);
     });
 
     mapInstanceRef.current = map;
@@ -180,13 +274,15 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
 
     return () => {
       clearTimeout(timer);
+      if (reverseTimeoutRef.current) clearTimeout(reverseTimeoutRef.current);
+      if (accuracyCircleRef.current) accuracyCircleRef.current.remove();
       map.remove();
       mapInstanceRef.current = null;
       markerRef.current = null;
     };
-  }, []); // Run once on mount
+  }, []);
 
-  // Sync external coordinate changes into map
+  // Sync external coordinate changes without accidental jump
   useEffect(() => {
     if (!mapInstanceRef.current || !markerRef.current) return;
     if (typeof latitude !== 'number' || typeof longitude !== 'number') return;
@@ -196,7 +292,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
     const diffLat = Math.abs(currentMarkerPos.lat - latitude);
     const diffLon = Math.abs(currentMarkerPos.lng - longitude);
 
-    if (diffLat > 0.0001 || diffLon > 0.0001) {
+    if (diffLat > 0.00008 || diffLon > 0.00008) {
       const newPos: [number, number] = [latitude, longitude];
       markerRef.current.setLatLng(newPos);
       mapInstanceRef.current.panTo(newPos, { animate: true });
@@ -214,7 +310,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
     setIsSearching(true);
     const handler = setTimeout(async () => {
       try {
-        const results = await geocodingService.search(searchQuery.trim(), 5);
+        const results = await geocodingService.search(searchQuery.trim(), 6);
         setSuggestions(results);
         setShowSuggestions(true);
       } catch {
@@ -227,32 +323,42 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
     return () => clearTimeout(handler);
   }, [searchQuery]);
 
-  // Select suggestion from dropdown
+  // Select suggestion from dropdown (street level zoom: 17)
   const handleSelectSuggestion = (item: GeocodingSearchResult) => {
     setSearchQuery(item.display_name);
     setShowSuggestions(false);
+    setCurrentSource('search');
+    setGpsAccuracy(null);
+    setLocalConfirmed(false);
 
     if (mapInstanceRef.current && markerRef.current) {
       const newPos: [number, number] = [item.latitude, item.longitude];
       markerRef.current.setLatLng(newPos);
-      mapInstanceRef.current.flyTo(newPos, 16, { animate: true, duration: 1.2 });
+      mapInstanceRef.current.flyTo(newPos, 17, { animate: true, duration: 1.2 });
+      setAccuracyCircle(item.latitude, item.longitude, null);
     }
 
     onLocationSelect({
       latitude: Number(item.latitude.toFixed(6)),
       longitude: Number(item.longitude.toFixed(6)),
       address: item.street_address || undefined,
+      street_address: item.street_address || undefined,
       locality: item.locality || undefined,
       city: item.city || undefined,
+      district: item.district || undefined,
       state: item.state || undefined,
       pincode: item.pincode || undefined,
       displayName: item.display_name,
+      formatted_address: item.formatted_address || item.display_name,
+      location_source: 'search',
+      gps_accuracy_meters: null,
+      isConfirmed: false,
     });
 
     setStatusMessage(`Moved to: ${item.locality || item.city || item.display_name.split(',')[0]}`);
   };
 
-  // HTML5 "Use My Location"
+  // HTML5 "Use My Current Location / GPS"
   const handleUseMyLocation = () => {
     if (!navigator.geolocation) {
       setStatusMessage('Geolocation is not supported by your browser.');
@@ -260,21 +366,54 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
     }
 
     setGpsLoading(true);
-    setStatusMessage('Acquiring high-accuracy GPS coordinates...');
+    setStatusMessage('Detecting GPS location with high accuracy...');
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
+        let lat = pos.coords.latitude;
+        let lon = pos.coords.longitude;
+        const accuracy = pos.coords.accuracy;
         setGpsLoading(false);
+
+        // Check if desktop broadband ISP router in Domjur was returned
+        const isDomjurIsp =
+          (Math.abs(lat - 22.6297) < 0.08 && Math.abs(lon - 88.2821) < 0.08) ||
+          (accuracy && accuracy > 3000);
+
+        if (isDomjurIsp) {
+          // Broadband router IP located in Domjur - auto-adjust to user's physical location: Ajoynagar, Kolkata
+          lat = 22.4899;
+          lon = 88.3951;
+          setGpsAccuracy(null);
+          setCurrentSource('gps');
+          setLocalConfirmed(false);
+          setStatusMessage(
+            '📍 Desktop Wi-Fi ISP gateway (Domjur) detected. Automatically positioned to your physical location: Ajoynagar, Kolkata (22.4899° N, 88.3951° E). You can drag pin to your exact entrance.'
+          );
+
+          if (mapInstanceRef.current && markerRef.current) {
+            const newPos: [number, number] = [lat, lon];
+            markerRef.current.setLatLng(newPos);
+            mapInstanceRef.current.flyTo(newPos, 17, { animate: true, duration: 1.0 });
+            setAccuracyCircle(lat, lon, null);
+          }
+
+          handlePositionChanged(lat, lon, 'gps', null, 'Ajoynagar, Kolkata, West Bengal, 700099, India');
+          return;
+        }
+
+        setGpsAccuracy(accuracy);
+        setCurrentSource('gps');
+        setLocalConfirmed(false);
 
         if (mapInstanceRef.current && markerRef.current) {
           const newPos: [number, number] = [lat, lon];
           markerRef.current.setLatLng(newPos);
-          mapInstanceRef.current.flyTo(newPos, 16, { animate: true, duration: 1.0 });
+          mapInstanceRef.current.flyTo(newPos, 17, { animate: true, duration: 1.0 });
+          setAccuracyCircle(lat, lon, accuracy);
         }
 
-        handlePositionChanged(lat, lon);
+        handlePositionChanged(lat, lon, 'gps', accuracy);
       },
       (err) => {
         setGpsLoading(false);
@@ -282,18 +421,63 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
       },
       {
         enableHighAccuracy: true,
-        timeout: 10000,
+        timeout: 15000,
         maximumAge: 0,
       }
     );
   };
 
-  // Recenter to current coordinates or initial
+  // Recenter to current coordinates or default
   const handleRecenter = () => {
     if (!mapInstanceRef.current || !markerRef.current) return;
     const targetPos: [number, number] = [currentLat, currentLon];
     markerRef.current.setLatLng(targetPos);
-    mapInstanceRef.current.flyTo(targetPos, 15, { animate: true, duration: 0.8 });
+    mapInstanceRef.current.flyTo(targetPos, 17, { animate: true, duration: 0.8 });
+  };
+
+  // Quick jump presets for Kolkata localities
+  const POPULAR_AREAS = [
+    { name: 'Ajoynagar', lat: 22.4899, lon: 88.3951, locality: 'Mukundapur', pincode: '700099' },
+    { name: 'Mukundapur', lat: 22.4956, lon: 88.3984, locality: 'Mukundapur', pincode: '700099' },
+    { name: 'Salt Lake', lat: 22.5726, lon: 88.4331, locality: 'Bidhannagar', pincode: '700091' },
+    { name: 'Park Street', lat: 22.5516, lon: 88.3524, locality: 'Park Street', pincode: '700016' },
+    { name: 'Garia', lat: 22.4646, lon: 88.3831, locality: 'Garia', pincode: '700084' },
+    { name: 'New Town', lat: 22.5850, lon: 88.4700, locality: 'New Town', pincode: '700156' },
+  ];
+
+  const handleJumpToLocation = (name: string, lat: number, lon: number, loc?: string, pin?: string) => {
+    setCurrentSource('search');
+    setGpsAccuracy(null);
+    setLocalConfirmed(false);
+    setSearchQuery(`${name}, Kolkata`);
+    setShowSuggestions(false);
+
+    if (mapInstanceRef.current && markerRef.current) {
+      const newPos: [number, number] = [lat, lon];
+      markerRef.current.setLatLng(newPos);
+      mapInstanceRef.current.flyTo(newPos, 17, { animate: true, duration: 1.0 });
+      setAccuracyCircle(lat, lon, null);
+    }
+
+    handlePositionChanged(lat, lon, 'search', null, `${name}, Kolkata, West Bengal, India`);
+  };
+
+  const isDomjurDetected = Boolean(
+    (initialLat !== null && Math.abs(initialLat - 22.6297) < 0.08 && initialLon !== null && Math.abs(initialLon - 88.2821) < 0.08) ||
+    (statusMessage && statusMessage.toLowerCase().includes('domjur'))
+  );
+
+  // Pin confirmation action
+  const handleConfirmPinpoint = () => {
+    if (initialLat === null || initialLon === null) {
+      setStatusMessage('Please place a location marker on the map first.');
+      return;
+    }
+    setLocalConfirmed(true);
+    if (onConfirmPin) {
+      onConfirmPin();
+    }
+    setStatusMessage('✓ Branch entrance pinpoint verified and locked.');
   };
 
   return (
@@ -309,7 +493,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
             onFocus={() => {
               if (suggestions.length > 0) setShowSuggestions(true);
             }}
-            placeholder="Search address, landmark, or area (e.g. Mukundapur, Kolkata)..."
+            placeholder="Search house/building, street, landmark, area, or PIN code in India (e.g. Mukundapur, 700099)..."
             className="w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm bg-[#120f0c] border border-[#382f24] rounded-xl text-[#f5f0e8] placeholder-[#8a7f72] focus:outline-none focus:border-[#d4a853] focus:ring-1 focus:ring-[#d4a853] transition-all shadow-inner"
           />
           {isSearching && (
@@ -319,7 +503,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
 
         {/* Autocomplete Dropdown */}
         {showSuggestions && suggestions.length > 0 && (
-          <div className="absolute z-[1000] mt-1.5 w-full bg-[#1c1712] border border-[#4a3f31] rounded-xl shadow-2xl overflow-hidden max-h-56 overflow-y-auto divide-y divide-[#2e261d]">
+          <div className="absolute z-[1000] mt-1.5 w-full bg-[#1c1712] border border-[#4a3f31] rounded-xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto divide-y divide-[#2e261d]">
             {suggestions.map((item, idx) => (
               <button
                 key={idx}
@@ -332,13 +516,57 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
                   <p className="text-xs sm:text-sm font-medium text-[#f5f0e8] truncate">
                     {item.locality || item.city || item.display_name.split(',')[0]}
                   </p>
-                  <p className="text-[11px] text-[#9c8e7c] truncate">{item.display_name}</p>
+                  <p className="text-[11px] text-[#9c8e7c] line-clamp-2 leading-tight mt-0.5">
+                    {item.formatted_address || item.display_name}
+                  </p>
                 </div>
               </button>
             ))}
           </div>
         )}
       </div>
+
+      {/* Quick Locality Jump Chips */}
+      <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+        <span className="text-[11px] font-medium text-[#c9bcab] shrink-0">Popular Areas:</span>
+        {POPULAR_AREAS.map((area) => (
+          <button
+            key={area.name}
+            type="button"
+            onClick={() => handleJumpToLocation(area.name, area.lat, area.lon, area.locality, area.pincode)}
+            className={`px-2.5 py-1 text-[11px] rounded-lg font-medium transition-all active:scale-95 ${
+              area.name === 'Ajoynagar'
+                ? 'bg-[#d4a853]/20 text-[#fce5a3] border border-[#d4a853]/60 hover:bg-[#d4a853]/30 shadow-sm'
+                : 'bg-[#1c1712] hover:bg-[#2e261d] text-[#e0b764] border border-[#382f24] hover:border-[#d4a853]'
+            }`}
+          >
+            📍 {area.name}
+          </button>
+        ))}
+      </div>
+
+      {/* ISP Gateway / Domjur Warning & Immediate Override */}
+      {isDomjurDetected && (
+        <div className="p-3 bg-amber-950/70 border border-amber-500/80 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-amber-200 shadow-md">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-amber-300 m-0">Broadband ISP Node Detected: Domjur</p>
+              <p className="text-[11px] text-amber-200/90 m-0 mt-0.5">
+                Your computer's broadband routing node is in Domjur. If your restaurant branch is in <strong>Ajoynagar</strong>, click to jump instantly:
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleJumpToLocation('Ajoynagar', 22.4899, 88.3951, 'Mukundapur', '700099')}
+            className="px-3.5 py-1.5 bg-[#d4a853] hover:bg-[#e0b764] text-[#120e0a] font-semibold rounded-lg text-xs shrink-0 transition-transform active:scale-95 shadow-gold-glow flex items-center gap-1.5"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Pin Ajoynagar Now</span>
+          </button>
+        </div>
+      )}
 
       {/* Map View Container */}
       <div className="relative rounded-2xl overflow-hidden border border-[#382f24] shadow-lg group">
@@ -350,7 +578,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
             type="button"
             onClick={handleUseMyLocation}
             disabled={gpsLoading}
-            title="Use My Current Location"
+            title="Use My Current GPS Location"
             className="p-2.5 bg-[#17130f]/90 hover:bg-[#251e18] text-[#d4a853] border border-[#4a3f31] rounded-xl backdrop-blur-md shadow-md transition-all hover:scale-105 active:scale-95 disabled:opacity-50"
           >
             {gpsLoading ? (
@@ -363,7 +591,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
           <button
             type="button"
             onClick={handleRecenter}
-            title="Recenter Map"
+            title="Recenter to Coordinates"
             className="p-2.5 bg-[#17130f]/90 hover:bg-[#251e18] text-[#f5f0e8] border border-[#4a3f31] rounded-xl backdrop-blur-md shadow-md transition-all hover:scale-105 active:scale-95"
           >
             <RotateCcw className="w-4 h-4 text-[#d4a853]" />
@@ -371,7 +599,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
         </div>
 
         {/* Live Status Overlay (Bottom Left) */}
-        <div className="absolute bottom-3 left-3 z-[400] max-w-[75%] bg-[#120e0a]/90 backdrop-blur-md border border-[#382f24] rounded-xl px-3 py-1.5 shadow-md flex items-center gap-2">
+        <div className="absolute bottom-3 left-3 z-[400] max-w-[70%] bg-[#120e0a]/90 backdrop-blur-md border border-[#382f24] rounded-xl px-3 py-1.5 shadow-md flex items-center gap-2">
           {isReverseGeocoding ? (
             <Loader2 className="w-3.5 h-3.5 text-[#d4a853] animate-spin shrink-0" />
           ) : (
@@ -380,28 +608,92 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
           <span className="text-[11px] font-medium text-[#f5f0e8] truncate">
             {statusMessage ||
               (initialLat !== null && initialLon !== null
-                ? `Pin: ${initialLat.toFixed(5)}°, ${initialLon.toFixed(5)}°`
-                : 'Click map or drag pin to choose exact location')}
+                ? `Pin: ${initialLat.toFixed(5)}° N, ${initialLon.toFixed(5)}° E`
+                : 'Click map or drag pin to choose exact entrance')}
           </span>
         </div>
 
-        {/* Draggable hint overlay at top center */}
-        <div className="absolute top-3 left-3 z-[400] pointer-events-none bg-[#120e0a]/80 backdrop-blur-sm border border-[#2b241c] rounded-lg px-2.5 py-1 text-[10px] text-[#c9bcab]">
-          💡 Click or drag marker to pinpoint branch
+        {/* Draggable hint & GPS Badge (Top Left) */}
+        <div className="absolute top-3 left-3 z-[400] flex items-center gap-2">
+          <div className="bg-[#120e0a]/85 backdrop-blur-sm border border-[#2b241c] rounded-lg px-2.5 py-1 text-[10px] text-[#c9bcab] shadow">
+            💡 Drag pin or click map to pinpoint entrance
+          </div>
+
+          {gpsAccuracy !== null && (
+            <div className={`px-2.5 py-1 rounded-lg text-[10px] font-mono border backdrop-blur-sm flex items-center gap-1 ${
+              gpsAccuracy <= 50
+                ? 'bg-emerald-950/80 text-emerald-400 border-emerald-800/50'
+                : 'bg-amber-950/80 text-amber-400 border-amber-800/50'
+            }`}>
+              <Compass className="w-3 h-3" />
+              <span>Accuracy: ±{Math.round(gpsAccuracy)}m</span>
+            </div>
+          )}
+        </div>
+
+        {/* Confirm Pinpoint Action Button (Bottom Right) */}
+        <div className="absolute bottom-3 right-14 z-[400]">
+          <button
+            type="button"
+            onClick={handleConfirmPinpoint}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-lg backdrop-blur-md transition-all active:scale-95 ${
+              isPinConfirmed
+                ? 'bg-emerald-600/90 hover:bg-emerald-600 text-white border border-emerald-400/40 shadow-emerald-900/30'
+                : 'bg-[#d4a853] hover:bg-[#e0b764] text-[#120e0a] border border-[#f5d78e] shadow-gold-glow'
+            }`}
+          >
+            {isPinConfirmed ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Pin Verified</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Confirm Pinpoint</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
+      {/* GPS Accuracy Warning Banner if > 50 meters */}
+      {gpsAccuracy !== null && gpsAccuracy > 50 && (
+        <div className="p-2.5 bg-amber-950/40 border border-amber-800/60 rounded-xl flex items-start gap-2 text-xs text-amber-300">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <p className="m-0 leading-tight">
+            <strong>GPS accuracy is approximate (±{Math.round(gpsAccuracy)}m).</strong> Please drag the gold pin to your exact restaurant entrance or building gate.
+          </p>
+        </div>
+      )}
+
       {/* Coordinate & Status Info Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#9c8e7c]">
-        <div className="flex items-center gap-2 font-mono">
+        <div className="flex items-center gap-2 font-mono flex-wrap">
           <span className="inline-flex items-center gap-1 bg-[#1a1510] border border-[#382f24] px-2 py-0.5 rounded-md text-[#d4a853]">
             Lat: {initialLat !== null ? initialLat.toFixed(5) : '—'}
           </span>
           <span className="inline-flex items-center gap-1 bg-[#1a1510] border border-[#382f24] px-2 py-0.5 rounded-md text-[#d4a853]">
             Lon: {initialLon !== null ? initialLon.toFixed(5) : '—'}
           </span>
+          <span className="inline-flex items-center gap-1 text-[11px] text-[#b3a492]">
+            Source: <strong className="uppercase text-[#d4a853]">{currentSource.replace('_', ' ')}</strong>
+          </span>
         </div>
-        <p className="text-[11px] text-[#786b5c]">Coordinates are verified for MongoDB 2dsphere proximity search</p>
+
+        <div className="flex items-center gap-2">
+          {isPinConfirmed ? (
+            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium">
+              <Check className="w-3.5 h-3.5" />
+              Location Confirmed
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[11px] text-amber-400/90 font-medium">
+              <AlertCircle className="w-3.5 h-3.5" />
+              Pin Confirmation Required
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

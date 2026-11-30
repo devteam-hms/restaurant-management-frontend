@@ -64,6 +64,7 @@ export const AdminBranchesPage: React.FC = () => {
   const [branchName, setBranchName] = useState('');
   const [address, setAddress] = useState('');
   const [locality, setLocality] = useState('');
+  const [district, setDistrict] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
   const [pincode, setPincode] = useState('');
@@ -71,6 +72,10 @@ export const AdminBranchesPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
+  const [formattedAddress, setFormattedAddress] = useState('');
+  const [locationSource, setLocationSource] = useState<'gps' | 'search' | 'manual_pin' | undefined>(undefined);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [isPinConfirmed, setIsPinConfirmed] = useState(false);
   const [openingHours, setOpeningHours] = useState('18:00 – 23:30');
   const [capacity, setCapacity] = useState(60);
   const [formRestaurantId, setFormRestaurantId] = useState('');
@@ -93,23 +98,39 @@ export const AdminBranchesPage: React.FC = () => {
     setLongitude(data.longitude);
     if (data.address) setAddress(data.address);
     if (data.locality) setLocality(data.locality);
+    if (data.district) setDistrict(data.district);
     if (data.city) setCity(data.city);
     if (data.state) setState(data.state);
     if (data.pincode) setPincode(data.pincode);
+    if (data.formatted_address || data.displayName) {
+      setFormattedAddress(data.formatted_address || data.displayName || '');
+    }
+    if (data.location_source) setLocationSource(data.location_source);
+    if (typeof data.gps_accuracy_meters === 'number') {
+      setGpsAccuracy(data.gps_accuracy_meters);
+    }
+    if (typeof data.isConfirmed === 'boolean') {
+      setIsPinConfirmed(data.isConfirmed);
+    }
   };
 
   const openCreateModal = () => {
     setEditingBranch(null);
     setBranchName('');
-    setAddress('EM Bypass, Mukundapur');
-    setLocality('Mukundapur');
-    setCity('Kolkata');
-    setState('West Bengal');
-    setPincode('700099');
-    setEmail('mukundapur@bengaltable.com');
-    setPhone('+91 98301 23456');
-    setLatitude(22.4988);
-    setLongitude(88.3965);
+    setAddress('');
+    setLocality('');
+    setDistrict('');
+    setCity('');
+    setState('');
+    setPincode('');
+    setEmail('');
+    setPhone('');
+    setLatitude(null);
+    setLongitude(null);
+    setFormattedAddress('');
+    setLocationSource(undefined);
+    setGpsAccuracy(null);
+    setIsPinConfirmed(false);
     setOpeningHours('12:00 – 23:30 (Daily)');
     setCapacity(80);
     setFormRestaurantId(selectedRestaurantId || restaurants[0]?.restaurant_id || '');
@@ -121,11 +142,15 @@ export const AdminBranchesPage: React.FC = () => {
     setBranchName(b.branch_name);
     setAddress(b.address);
     setLocality(b.locality || '');
+    setDistrict(b.district || '');
     setCity(b.city);
     setState(b.state);
     setPincode(b.pincode || '');
     setEmail(b.email);
     setPhone(b.phone || '');
+    setFormattedAddress(b.formatted_address || '');
+    setLocationSource(b.location_source);
+    setGpsAccuracy(b.gps_accuracy_meters ?? null);
     const bLat =
       typeof b.latitude === 'number' && !isNaN(b.latitude)
         ? b.latitude
@@ -140,6 +165,7 @@ export const AdminBranchesPage: React.FC = () => {
         : null;
     setLatitude(bLat);
     setLongitude(bLon);
+    setIsPinConfirmed(Boolean(bLat !== null && bLon !== null));
     setOpeningHours(b.opening_hours || '18:00 – 23:30');
     setCapacity(b.capacity || 60);
     setFormRestaurantId(b.restaurant_id);
@@ -205,17 +231,33 @@ export const AdminBranchesPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Coordinate validation
-    if (latitude !== null && (latitude < -90 || latitude > 90)) {
-      toastError('Invalid Coordinates', 'Latitude must be between -90 and 90 degrees.');
+    // Coordinate presence
+    if (latitude === null || longitude === null) {
+      toastError('Location Pinpoint Required', 'Please pinpoint your restaurant branch location on the interactive map.');
       return;
     }
-    if (longitude !== null && (longitude < -180 || longitude > 180)) {
-      toastError('Invalid Coordinates', 'Longitude must be between -180 and 180 degrees.');
+
+    // Coordinate boundary validation for India
+    if (latitude < 6.0 || latitude > 38.0 || longitude < 68.0 || longitude > 98.0) {
+      toastError(
+        'Coordinates Out of Bounds',
+        `Selected coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)}) must be within India (Lat 6°-38° N, Lon 68°-98° E).`
+      );
       return;
     }
-    if ((latitude !== null && longitude === null) || (latitude === null && longitude !== null)) {
-      toastError('Invalid Coordinates', 'Both Latitude and Longitude must be set together.');
+
+    // Pinpoint confirmation requirement
+    if (!isPinConfirmed) {
+      toastError(
+        'Pinpoint Confirmation Required',
+        'Please verify and click "Confirm Pinpoint" on the map before saving this branch.'
+      );
+      return;
+    }
+
+    // 6-digit Indian PIN code validation
+    if (pincode.trim() && !/^\d{6}$/.test(pincode.trim())) {
+      toastError('Invalid PIN Code', 'Please enter a valid 6-digit Indian PIN code (e.g. 700099).');
       return;
     }
 
@@ -227,14 +269,20 @@ export const AdminBranchesPage: React.FC = () => {
             payload: {
               branch_name: branchName,
               address,
+              street_address: address,
               locality: locality.trim() || undefined,
+              district: district.trim() || undefined,
               city,
               state,
               pincode: pincode.trim() || undefined,
+              formatted_address: formattedAddress.trim() || undefined,
+              country: 'India',
+              location_source: locationSource,
+              gps_accuracy_meters: gpsAccuracy,
               email,
               phone,
-              latitude: latitude !== null ? Number(latitude) : undefined,
-              longitude: longitude !== null ? Number(longitude) : undefined,
+              latitude: Number(latitude),
+              longitude: Number(longitude),
               opening_hours: openingHours,
               capacity,
             },
@@ -248,14 +296,20 @@ export const AdminBranchesPage: React.FC = () => {
             restaurant_id: formRestaurantId,
             branch_name: branchName,
             address,
+            street_address: address,
             locality: locality.trim() || undefined,
+            district: district.trim() || undefined,
             city,
             state,
             pincode: pincode.trim() || undefined,
+            formatted_address: formattedAddress.trim() || undefined,
+            country: 'India',
+            location_source: locationSource,
+            gps_accuracy_meters: gpsAccuracy,
             email,
             phone,
-            latitude: latitude !== null ? Number(latitude) : undefined,
-            longitude: longitude !== null ? Number(longitude) : undefined,
+            latitude: Number(latitude),
+            longitude: Number(longitude),
             opening_hours: openingHours,
             capacity,
           })
@@ -349,6 +403,16 @@ export const AdminBranchesPage: React.FC = () => {
                       {b.locality && (
                         <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-surface-secondary text-foreground/80 border border-border">
                           {b.locality}
+                        </span>
+                      )}
+                      {b.district && b.district.toLowerCase() !== b.city.toLowerCase() && (
+                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-surface-secondary text-foreground/70 border border-border">
+                          {b.district}
+                        </span>
+                      )}
+                      {b.location_source && (
+                        <span className="text-[9px] uppercase font-mono tracking-wider px-1.5 py-0.5 rounded bg-primary/5 text-primary/80 border border-primary/20">
+                          {b.location_source.replace('_', ' ')}
                         </span>
                       )}
                     </div>
@@ -454,12 +518,21 @@ export const AdminBranchesPage: React.FC = () => {
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between">
               <label className="block text-xs uppercase tracking-wider font-medium text-muted">
-                Interactive Map Location Picker
+                Interactive Map Location Picker (India)
               </label>
-              <span className="text-[11px] text-primary flex items-center gap-1">
-                <MapPin className="w-3 h-3" />
-                <span>Search address or click map to pinpoint</span>
-              </span>
+              <div className="flex items-center gap-2">
+                {isPinConfirmed ? (
+                  <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-medium bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">
+                    <Check className="w-3 h-3" />
+                    <span>Pinpoint Confirmed</span>
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-amber-400 flex items-center gap-1 font-medium bg-amber-950/60 px-2 py-0.5 rounded border border-amber-800/60">
+                    <MapPin className="w-3 h-3" />
+                    <span>Search or Pin Location</span>
+                  </span>
+                )}
+              </div>
             </div>
 
             <LocationPickerMap
@@ -469,21 +542,23 @@ export const AdminBranchesPage: React.FC = () => {
               defaultCenter={
                 latitude !== null && longitude !== null
                   ? [latitude, longitude]
-                  : [22.4988, 88.3965]
+                  : [22.4899, 88.3951]
               }
-              height="280px"
+              height="330px"
+              isConfirmed={isPinConfirmed}
+              onConfirmPin={() => setIsPinConfirmed(true)}
             />
           </div>
 
           <Input
-            label="Street Address"
+            label="Street Address / Building"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             placeholder="e.g. EM Bypass, Near Peerless Hospital"
             required
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input
               label="Locality / Area"
               value={locality}
@@ -491,11 +566,17 @@ export const AdminBranchesPage: React.FC = () => {
               placeholder="e.g. Mukundapur"
             />
             <Input
-              label="City"
+              label="City / Town"
               value={city}
               onChange={(e) => setCity(e.target.value)}
               placeholder="e.g. Kolkata"
               required
+            />
+            <Input
+              label="District"
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+              placeholder="e.g. South 24 Parganas"
             />
           </div>
 
@@ -508,17 +589,18 @@ export const AdminBranchesPage: React.FC = () => {
               required
             />
             <Input
-              label="PIN Code"
+              label="PIN Code (6 digits)"
               value={pincode}
               onChange={(e) => setPincode(e.target.value)}
               placeholder="e.g. 700099"
+              maxLength={6}
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="block text-xs uppercase tracking-wider font-medium text-muted">
-                Latitude Coordinate
+                Latitude Coordinate (India: 6.0° – 38.0° N)
               </label>
               <input
                 type="number"
@@ -528,13 +610,13 @@ export const AdminBranchesPage: React.FC = () => {
                   const val = e.target.value ? parseFloat(e.target.value) : null;
                   setLatitude(val);
                 }}
-                placeholder="-90 to 90 (e.g. 22.4988)"
+                placeholder="6.0 to 38.0 (e.g. 22.4988)"
                 className="w-full bg-surface-secondary text-foreground text-sm font-mono rounded-lg p-2.5 border border-border focus:border-primary focus:outline-none"
               />
             </div>
             <div className="space-y-1">
               <label className="block text-xs uppercase tracking-wider font-medium text-muted">
-                Longitude Coordinate
+                Longitude Coordinate (India: 68.0° – 98.0° E)
               </label>
               <input
                 type="number"
@@ -544,7 +626,7 @@ export const AdminBranchesPage: React.FC = () => {
                   const val = e.target.value ? parseFloat(e.target.value) : null;
                   setLongitude(val);
                 }}
-                placeholder="-180 to 180 (e.g. 88.3965)"
+                placeholder="68.0 to 98.0 (e.g. 88.3965)"
                 className="w-full bg-surface-secondary text-foreground text-sm font-mono rounded-lg p-2.5 border border-border focus:border-primary focus:outline-none"
               />
             </div>

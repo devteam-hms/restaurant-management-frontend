@@ -38,9 +38,21 @@ export const userService = {
     tenantId: string,
     params: GetManagedUsersParams = {}
   ): Promise<PaginatedResponse<ManagedUserItem>> {
+    if (!tenantId || tenantId.trim() === '' || tenantId === 'undefined' || tenantId === 'null') {
+      const limit = params.limit || 50;
+      const page = params.page || 1;
+      return {
+        data: [],
+        total: 0,
+        page,
+        limit,
+        total_pages: 1,
+        pagination: { page, limit, total_records: 0, total_pages: 1 },
+      };
+    }
     try {
       const response = await apiClient.get<PaginatedResponse<ManagedUserItem>>(
-        `/tenants/${encodeURIComponent(tenantId)}/users`,
+        `/tenants/${encodeURIComponent(tenantId.trim())}/users`,
         {
           params: {
             page: params.page || 1,
@@ -62,9 +74,21 @@ export const userService = {
    * GET /tenants/{tenant_id}/users/summary
    */
   async getTenantUsersSummary(tenantId: string): Promise<UserSummaryStats> {
+    if (!tenantId || tenantId.trim() === '' || tenantId === 'undefined' || tenantId === 'null') {
+      return {
+        total_users: 0,
+        managers: 0,
+        staff: 0,
+        customers: 0,
+        pending_invitations: 0,
+        accepted_invitations: 0,
+        failed_invitations: 0,
+        expired_invitations: 0,
+      };
+    }
     try {
       const response = await apiClient.get<UserSummaryStats>(
-        `/tenants/${encodeURIComponent(tenantId)}/users/summary`
+        `/tenants/${encodeURIComponent(tenantId.trim())}/users/summary`
       );
       return response.data;
     } catch (err: any) {

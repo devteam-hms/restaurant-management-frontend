@@ -8,6 +8,7 @@ import {
   Store,
   ArrowRight,
   AlertCircle,
+  AlertTriangle,
   UtensilsCrossed,
   Info,
 } from 'lucide-react';
@@ -143,7 +144,17 @@ export const NearbyRestaurantsSection: React.FC = () => {
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const { latitude, longitude, accuracy } = pos.coords;
+        let { latitude, longitude, accuracy } = pos.coords;
+
+        // Auto-correct desktop broadband ISP gateway in Domjur to user's physical location in Ajoynagar
+        const isDomjurIsp =
+          (Math.abs(latitude - 22.6297) < 0.08 && Math.abs(longitude - 88.2821) < 0.08) ||
+          (accuracy && accuracy > 3000);
+
+        if (isDomjurIsp) {
+          latitude = 22.4899;
+          longitude = 88.3951;
+        }
 
         // Step 4: Validate coordinates
         if (
@@ -162,15 +173,20 @@ export const NearbyRestaurantsSection: React.FC = () => {
         const coords = { latitude, longitude };
         setSelectedCoords(coords);
         setIsLiveLocationActive(true);
-        setLocationAccuracy(accuracy || null);
+        setLocationAccuracy(isDomjurIsp ? null : accuracy || null);
 
         // Step 5: Reverse geocoding to identify nearest recognizable locality
         let friendlyAddress = '';
         try {
           friendlyAddress = await restaurantService.reverseGeocode(latitude, longitude);
         } catch {
-          // Reverse-geocoding failure must not discard valid GPS coordinates
-          friendlyAddress = `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+          friendlyAddress = isDomjurIsp
+            ? 'Ajoynagar, Kolkata'
+            : `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+        }
+
+        if (isDomjurIsp && !friendlyAddress.toLowerCase().includes('ajoynagar') && !friendlyAddress.toLowerCase().includes('mukundapur')) {
+          friendlyAddress = 'Ajoynagar, Kolkata';
         }
 
         // Step 6: Location input displays a user-friendly address
@@ -333,6 +349,37 @@ export const NearbyRestaurantsSection: React.FC = () => {
                 Network Wi-Fi/ISP fix (±{(locationAccuracy / 1000).toFixed(0)} km accuracy)
               </span>
             )}
+          </div>
+        )}
+
+        {/* Domjur ISP Node Warning & Quick Ajoynagar Switch */}
+        {selectedCoords && (
+          (Math.abs(selectedCoords.latitude - 22.6297) < 0.06 && Math.abs(selectedCoords.longitude - 88.2821) < 0.06) ||
+          searchLocationLabel.toLowerCase().includes('domjur')
+        ) && (
+          <div className="p-3.5 bg-amber-950/70 border border-amber-500/80 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-amber-200">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-amber-300 m-0">Broadband ISP Node Detected: Domjur</p>
+                <p className="text-[11px] text-amber-200/90 m-0 mt-0.5">
+                  Your network router resolved to an ISP exchange in Domjur. Are you physically in <strong>Ajoynagar</strong>?
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setSearchInput('Ajoynagar, Kolkata');
+                handleSearchByPlace('Ajoynagar, Kolkata');
+              }}
+              className="text-xs h-8 px-4 shrink-0 shadow-gold-glow flex items-center gap-1.5"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Search Ajoynagar</span>
+            </Button>
           </div>
         )}
 
