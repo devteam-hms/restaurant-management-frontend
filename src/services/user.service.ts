@@ -1,6 +1,13 @@
 import { apiClient, extractErrorMessage } from './api';
 import { PaginatedResponse } from '@/types/api';
-import { GetUsersParams, UserItem } from '@/types/user';
+import {
+  GetManagedUsersParams,
+  GetUsersParams,
+  InviteUserPayload,
+  ManagedUserItem,
+  UserItem,
+  UserSummaryStats,
+} from '@/types/user';
 
 export const userService = {
   /**
@@ -17,6 +24,105 @@ export const userService = {
           role: params.role,
         },
       });
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Retrieve unified list of tenant users and invitations for Manage Users dashboard
+   * GET /tenants/{tenant_id}/users
+   */
+  async getTenantUsers(
+    tenantId: string,
+    params: GetManagedUsersParams = {}
+  ): Promise<PaginatedResponse<ManagedUserItem>> {
+    try {
+      const response = await apiClient.get<PaginatedResponse<ManagedUserItem>>(
+        `/tenants/${encodeURIComponent(tenantId)}/users`,
+        {
+          params: {
+            page: params.page || 1,
+            limit: params.limit || 50,
+            role: params.role || undefined,
+            status: params.status || undefined,
+            search: params.search || undefined,
+          },
+        }
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Retrieve KPI summary statistics for tenant users and invitations
+   * GET /tenants/{tenant_id}/users/summary
+   */
+  async getTenantUsersSummary(tenantId: string): Promise<UserSummaryStats> {
+    try {
+      const response = await apiClient.get<UserSummaryStats>(
+        `/tenants/${encodeURIComponent(tenantId)}/users/summary`
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Invite a new user (Manager / Staff / Customer) to a restaurant tenant
+   * POST /tenants/{tenant_id}/invitations
+   */
+  async inviteUser(tenantId: string, payload: InviteUserPayload): Promise<any> {
+    try {
+      const response = await apiClient.post(
+        `/tenants/${encodeURIComponent(tenantId)}/invitations`,
+        {
+          full_name: payload.full_name,
+          email: payload.email,
+          role: payload.role,
+          restaurant_id: payload.restaurant_id || undefined,
+          branch_id: payload.branch_id || undefined,
+        }
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Resend an invitation email and update audit history
+   * POST /tenants/{tenant_id}/invitations/{invitation_id}/resend
+   */
+  async resendInvitation(tenantId: string, invitationId: string): Promise<any> {
+    try {
+      const response = await apiClient.post(
+        `/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}/resend`
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Update tenant user account status (ACTIVE or INACTIVE)
+   * PATCH /tenants/{tenant_id}/users/{user_id}/status
+   */
+  async updateUserStatus(
+    tenantId: string,
+    userId: string,
+    status: 'ACTIVE' | 'INACTIVE'
+  ): Promise<any> {
+    try {
+      const response = await apiClient.patch(
+        `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}/status`,
+        { status }
+      );
       return response.data;
     } catch (err: any) {
       throw new Error(extractErrorMessage(err));
