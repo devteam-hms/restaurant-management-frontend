@@ -32,6 +32,7 @@ import { Input } from '@/components/common/Input';
 import { Badge } from '@/components/common/Badge';
 import { userService } from '@/services/user.service';
 import { tenantService } from '@/services/tenant.service';
+import { apiClient } from '@/services/api';
 import { TokenStorage } from '@/lib/token-storage';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
@@ -98,7 +99,7 @@ export const AdminUsersPage: React.FC = () => {
 
   // Resolve target tenant ID
   const getActiveTenantId = useCallback(async (): Promise<string> => {
-    let tid = tenant?.tenant_id || user?.tenant_id || TokenStorage.getCurrentTenantId();
+    let tid: string | null = tenant?.tenant_id || user?.tenant_id || TokenStorage.getCurrentTenantId() || null;
     if (tid && tid !== 'global' && tid !== 'tenant-rms-001') return tid;
 
     try {
@@ -111,6 +112,18 @@ export const AdminUsersPage: React.FC = () => {
     } catch {
       // ignore
     }
+
+    try {
+      const meRes = await apiClient.get<any>('/auth/me');
+      if (meRes.data?.tenant_id) {
+        tid = meRes.data.tenant_id;
+        TokenStorage.setCurrentTenantId(tid);
+        return tid || '';
+      }
+    } catch {
+      // ignore
+    }
+
     return tid && tid !== 'global' && tid !== 'tenant-rms-001' ? tid : '';
   }, [tenant, user]);
 
@@ -122,6 +135,12 @@ export const AdminUsersPage: React.FC = () => {
 
       try {
         const tenantId = await getActiveTenantId();
+        if (!tenantId) {
+          if (!silent) setIsLoading(false);
+          setIsRefreshing(false);
+          return;
+        }
+
         const [usersRes, summaryRes] = await Promise.all([
           userService.getTenantUsers(tenantId, {
             page,
@@ -190,7 +209,7 @@ export const AdminUsersPage: React.FC = () => {
   useEffect(() => {
     loadData();
     loadLocations();
-  }, [page, selectedRole, selectedInvitationStatus, selectedAccountStatus]);
+  }, [tenant?.tenant_id, page, selectedRole, selectedInvitationStatus, selectedAccountStatus]);
 
   // Handle Search on enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {

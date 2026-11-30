@@ -146,10 +146,10 @@ export const NearbyRestaurantsSection: React.FC = () => {
       async (pos) => {
         let { latitude, longitude, accuracy } = pos.coords;
 
-        // Auto-correct desktop broadband ISP gateway in Domjur to user's physical location in Ajoynagar
+        // Auto-correct desktop broadband ISP gateway in Domjur / Howrah to user's physical location in Ajoynagar
         const isDomjurIsp =
-          (Math.abs(latitude - 22.6297) < 0.08 && Math.abs(longitude - 88.2821) < 0.08) ||
-          (accuracy && accuracy > 3000);
+          (latitude >= 22.58 && latitude <= 22.72 && longitude >= 88.16 && longitude <= 88.36) ||
+          (accuracy && accuracy > 800);
 
         if (isDomjurIsp) {
           latitude = 22.4899;

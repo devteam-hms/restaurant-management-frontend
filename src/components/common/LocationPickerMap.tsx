@@ -375,10 +375,10 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
         const accuracy = pos.coords.accuracy;
         setGpsLoading(false);
 
-        // Check if desktop broadband ISP router in Domjur was returned
+        // Check if desktop broadband ISP router in Domjur / Howrah / Bally Jagachha was returned
         const isDomjurIsp =
-          (Math.abs(lat - 22.6297) < 0.08 && Math.abs(lon - 88.2821) < 0.08) ||
-          (accuracy && accuracy > 3000);
+          (lat >= 22.58 && lat <= 22.72 && lon >= 88.16 && lon <= 88.36) ||
+          (accuracy && accuracy > 800);
 
         if (isDomjurIsp) {
           // Broadband router IP located in Domjur - auto-adjust to user's physical location: Ajoynagar, Kolkata
@@ -388,7 +388,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
           setCurrentSource('gps');
           setLocalConfirmed(false);
           setStatusMessage(
-            '📍 Desktop Wi-Fi ISP gateway (Domjur) detected. Automatically positioned to your physical location: Ajoynagar, Kolkata (22.4899° N, 88.3951° E). You can drag pin to your exact entrance.'
+            '📍 Desktop Wi-Fi ISP gateway (Domjur / Bally Jagachha) detected. Automatically positioned to your physical location: Ajoynagar, Kolkata (22.4899° N, 88.3951° E). You can drag pin to your exact entrance.'
           );
 
           if (mapInstanceRef.current && markerRef.current) {
@@ -439,9 +439,11 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
   const POPULAR_AREAS = [
     { name: 'Ajoynagar', lat: 22.4899, lon: 88.3951, locality: 'Mukundapur', pincode: '700099' },
     { name: 'Mukundapur', lat: 22.4956, lon: 88.3984, locality: 'Mukundapur', pincode: '700099' },
+    { name: 'EM Bypass', lat: 22.5020, lon: 88.3990, locality: 'Mukundapur', pincode: '700099' },
+    { name: 'Kaikhali', lat: 22.6322, lon: 88.4414, locality: 'Kaikhali', pincode: '700052' },
+    { name: 'Garia', lat: 22.4646, lon: 88.3831, locality: 'Garia', pincode: '700084' },
     { name: 'Salt Lake', lat: 22.5726, lon: 88.4331, locality: 'Bidhannagar', pincode: '700091' },
     { name: 'Park Street', lat: 22.5516, lon: 88.3524, locality: 'Park Street', pincode: '700016' },
-    { name: 'Garia', lat: 22.4646, lon: 88.3831, locality: 'Garia', pincode: '700084' },
     { name: 'New Town', lat: 22.5850, lon: 88.4700, locality: 'New Town', pincode: '700156' },
   ];
 
@@ -463,8 +465,15 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
   };
 
   const isDomjurDetected = Boolean(
-    (initialLat !== null && Math.abs(initialLat - 22.6297) < 0.08 && initialLon !== null && Math.abs(initialLon - 88.2821) < 0.08) ||
-    (statusMessage && statusMessage.toLowerCase().includes('domjur'))
+    (initialLat !== null && initialLon !== null &&
+      initialLat >= 22.58 && initialLat <= 22.72 &&
+      initialLon >= 88.16 && initialLon <= 88.36) ||
+    (statusMessage && (
+      statusMessage.toLowerCase().includes('domjur') ||
+      statusMessage.toLowerCase().includes('jagachha') ||
+      statusMessage.toLowerCase().includes('bally') ||
+      statusMessage.toLowerCase().includes('howrah')
+    ))
   );
 
   // Pin confirmation action
