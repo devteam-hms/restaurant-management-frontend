@@ -15,6 +15,7 @@ import {
   Copy,
   Check,
   RefreshCw,
+  Crosshair,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
@@ -31,6 +32,7 @@ import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Input } from '@/components/common/Input';
+import { LocationPickerMap, LocationSelectedData } from '@/components/common/LocationPickerMap';
 import { useToast } from '@/context/ToastContext';
 
 export const AdminBranchesPage: React.FC = () => {
@@ -61,10 +63,14 @@ export const AdminBranchesPage: React.FC = () => {
   // Form states
   const [branchName, setBranchName] = useState('');
   const [address, setAddress] = useState('');
+  const [locality, setLocality] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
+  const [pincode, setPincode] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
   const [openingHours, setOpeningHours] = useState('18:00 – 23:30');
   const [capacity, setCapacity] = useState(60);
   const [formRestaurantId, setFormRestaurantId] = useState('');
@@ -82,14 +88,28 @@ export const AdminBranchesPage: React.FC = () => {
     }
   }, [restaurants, selectedRestaurantId, formRestaurantId]);
 
+  const handleLocationSelected = (data: LocationSelectedData) => {
+    setLatitude(data.latitude);
+    setLongitude(data.longitude);
+    if (data.address) setAddress(data.address);
+    if (data.locality) setLocality(data.locality);
+    if (data.city) setCity(data.city);
+    if (data.state) setState(data.state);
+    if (data.pincode) setPincode(data.pincode);
+  };
+
   const openCreateModal = () => {
     setEditingBranch(null);
     setBranchName('');
-    setAddress('Block C, Connaught Place');
-    setCity('New Delhi');
-    setState('Delhi');
-    setEmail('cp@saffronspice.com');
-    setPhone('+91 98110 56789');
+    setAddress('EM Bypass, Mukundapur');
+    setLocality('Mukundapur');
+    setCity('Kolkata');
+    setState('West Bengal');
+    setPincode('700099');
+    setEmail('mukundapur@bengaltable.com');
+    setPhone('+91 98301 23456');
+    setLatitude(22.4988);
+    setLongitude(88.3965);
     setOpeningHours('12:00 – 23:30 (Daily)');
     setCapacity(80);
     setFormRestaurantId(selectedRestaurantId || restaurants[0]?.restaurant_id || '');
@@ -100,10 +120,26 @@ export const AdminBranchesPage: React.FC = () => {
     setEditingBranch(b);
     setBranchName(b.branch_name);
     setAddress(b.address);
+    setLocality(b.locality || '');
     setCity(b.city);
     setState(b.state);
+    setPincode(b.pincode || '');
     setEmail(b.email);
     setPhone(b.phone || '');
+    const bLat =
+      typeof b.latitude === 'number' && !isNaN(b.latitude)
+        ? b.latitude
+        : b.location?.coordinates && b.location.coordinates.length === 2
+        ? b.location.coordinates[1]
+        : null;
+    const bLon =
+      typeof b.longitude === 'number' && !isNaN(b.longitude)
+        ? b.longitude
+        : b.location?.coordinates && b.location.coordinates.length === 2
+        ? b.location.coordinates[0]
+        : null;
+    setLatitude(bLat);
+    setLongitude(bLon);
     setOpeningHours(b.opening_hours || '18:00 – 23:30');
     setCapacity(b.capacity || 60);
     setFormRestaurantId(b.restaurant_id);
@@ -168,6 +204,21 @@ export const AdminBranchesPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Coordinate validation
+    if (latitude !== null && (latitude < -90 || latitude > 90)) {
+      toastError('Invalid Coordinates', 'Latitude must be between -90 and 90 degrees.');
+      return;
+    }
+    if (longitude !== null && (longitude < -180 || longitude > 180)) {
+      toastError('Invalid Coordinates', 'Longitude must be between -180 and 180 degrees.');
+      return;
+    }
+    if ((latitude !== null && longitude === null) || (latitude === null && longitude !== null)) {
+      toastError('Invalid Coordinates', 'Both Latitude and Longitude must be set together.');
+      return;
+    }
+
     try {
       if (editingBranch) {
         await dispatch(
@@ -176,10 +227,14 @@ export const AdminBranchesPage: React.FC = () => {
             payload: {
               branch_name: branchName,
               address,
+              locality: locality.trim() || undefined,
               city,
               state,
+              pincode: pincode.trim() || undefined,
               email,
               phone,
+              latitude: latitude !== null ? Number(latitude) : undefined,
+              longitude: longitude !== null ? Number(longitude) : undefined,
               opening_hours: openingHours,
               capacity,
             },
@@ -193,10 +248,14 @@ export const AdminBranchesPage: React.FC = () => {
             restaurant_id: formRestaurantId,
             branch_name: branchName,
             address,
+            locality: locality.trim() || undefined,
             city,
             state,
+            pincode: pincode.trim() || undefined,
             email,
             phone,
+            latitude: latitude !== null ? Number(latitude) : undefined,
+            longitude: longitude !== null ? Number(longitude) : undefined,
             opening_hours: openingHours,
             capacity,
           })
@@ -283,9 +342,16 @@ export const AdminBranchesPage: React.FC = () => {
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between">
-                    <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                      {b.city}, {b.state}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                        {b.city}, {b.state}
+                      </span>
+                      {b.locality && (
+                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-surface-secondary text-foreground/80 border border-border">
+                          {b.locality}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-xs font-mono text-muted">Cap: {b.capacity || 60} covers</span>
                   </div>
 
@@ -294,6 +360,15 @@ export const AdminBranchesPage: React.FC = () => {
                     <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
                     <span>{b.address}</span>
                   </p>
+                  {(typeof b.latitude === 'number' || b.location?.coordinates) && (
+                    <p className="text-[11px] font-mono text-primary/80 flex items-center gap-1">
+                      <Crosshair className="w-3 h-3 text-primary shrink-0" />
+                      <span>
+                        {(b.latitude ?? b.location?.coordinates?.[1])?.toFixed(4)}° N,{' '}
+                        {(b.longitude ?? b.location?.coordinates?.[0])?.toFixed(4)}° E
+                      </span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 text-xs text-muted border-t border-border/60 pt-3">
@@ -343,8 +418,8 @@ export const AdminBranchesPage: React.FC = () => {
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editingBranch ? 'Edit Branch Location' : 'Establish New Branch'}
-        subtitle="Specify branch address, contact, and guest seating capacity"
-        maxWidth="lg"
+        subtitle="Search location, pinpoint coordinates on interactive map, and set branch details"
+        maxWidth="xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           {!editingBranch && (
@@ -371,42 +446,117 @@ export const AdminBranchesPage: React.FC = () => {
             label="Branch Name"
             value={branchName}
             onChange={(e) => setBranchName(e.target.value)}
-            placeholder="e.g. The Bengal Table — Park Street Flagship"
+            placeholder="e.g. The Bengal Table — Mukundapur Express"
             required
           />
+
+          {/* Interactive Map Location Picker Section */}
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                Interactive Map Location Picker
+              </label>
+              <span className="text-[11px] text-primary flex items-center gap-1">
+                <MapPin className="w-3 h-3" />
+                <span>Search address or click map to pinpoint</span>
+              </span>
+            </div>
+
+            <LocationPickerMap
+              latitude={latitude}
+              longitude={longitude}
+              onLocationSelect={handleLocationSelected}
+              defaultCenter={
+                latitude !== null && longitude !== null
+                  ? [latitude, longitude]
+                  : [22.4988, 88.3965]
+              }
+              height="280px"
+            />
+          </div>
 
           <Input
             label="Street Address"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
-            placeholder="18 Park Street, Central Kolkata"
+            placeholder="e.g. EM Bypass, Near Peerless Hospital"
             required
           />
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Locality / Area"
+              value={locality}
+              onChange={(e) => setLocality(e.target.value)}
+              placeholder="e.g. Mukundapur"
+            />
             <Input
               label="City"
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              placeholder="Kolkata"
-              required
-            />
-            <Input
-              label="State / Region"
-              value={state}
-              onChange={(e) => setState(e.target.value)}
-              placeholder="West Bengal"
+              placeholder="e.g. Kolkata"
               required
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="State / Region"
+              value={state}
+              onChange={(e) => setState(e.target.value)}
+              placeholder="e.g. West Bengal"
+              required
+            />
+            <Input
+              label="PIN Code"
+              value={pincode}
+              onChange={(e) => setPincode(e.target.value)}
+              placeholder="e.g. 700099"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                Latitude Coordinate
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={latitude !== null ? latitude : ''}
+                onChange={(e) => {
+                  const val = e.target.value ? parseFloat(e.target.value) : null;
+                  setLatitude(val);
+                }}
+                placeholder="-90 to 90 (e.g. 22.4988)"
+                className="w-full bg-surface-secondary text-foreground text-sm font-mono rounded-lg p-2.5 border border-border focus:border-primary focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                Longitude Coordinate
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={longitude !== null ? longitude : ''}
+                onChange={(e) => {
+                  const val = e.target.value ? parseFloat(e.target.value) : null;
+                  setLongitude(val);
+                }}
+                placeholder="-180 to 180 (e.g. 88.3965)"
+                className="w-full bg-surface-secondary text-foreground text-sm font-mono rounded-lg p-2.5 border border-border focus:border-primary focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Contact Email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="parkstreet@bengaltable.com"
+              placeholder="mukundapur@bengaltable.com"
               required
             />
             <Input
@@ -418,7 +568,7 @@ export const AdminBranchesPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Opening Hours"
               value={openingHours}

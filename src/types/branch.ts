@@ -2,10 +2,14 @@ export interface CreateBranchPayload {
   restaurant_id: string;
   branch_name: string;
   address: string;
+  locality?: string;
   city: string;
   state: string;
+  pincode?: string;
   email: string;
   phone: string;
+  latitude?: number;
+  longitude?: number;
   opening_hours?: string;
   capacity?: number;
 }
@@ -13,10 +17,14 @@ export interface CreateBranchPayload {
 export interface UpdateBranchPayload {
   branch_name?: string;
   address?: string;
+  locality?: string;
   city?: string;
   state?: string;
+  pincode?: string;
   email?: string;
   phone?: string;
+  latitude?: number;
+  longitude?: number;
   opening_hours?: string;
   capacity?: number;
 }
@@ -26,10 +34,16 @@ export interface BranchItem {
   restaurant_id: string;
   branch_name: string;
   address: string;
+  locality?: string;
   city: string;
   state: string;
+  pincode?: string;
   email: string;
   phone?: string;
+  latitude?: number;
+  longitude?: number;
+  location?: { type: string; coordinates: [number, number] } | null;
+  geocoding_status?: string | null;
   opening_hours?: string;
   capacity?: number;
   restaurant_name?: string;
@@ -45,10 +59,16 @@ export interface BranchResponse {
   restaurant_id: string;
   branch_name: string;
   address: string;
+  locality?: string;
   city: string;
   state: string;
+  pincode?: string;
   email: string;
   phone: string;
+  latitude?: number;
+  longitude?: number;
+  location?: { type: string; coordinates: [number, number] } | null;
+  geocoding_status?: string | null;
   opening_hours?: string;
   public_menu_code?: string | null;
   qr_status?: string | null;

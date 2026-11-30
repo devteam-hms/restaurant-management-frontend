@@ -221,10 +221,14 @@ export const branchService = {
         restaurant_id: payload.restaurant_id,
         branch_name: payload.branch_name,
         address: payload.address,
+        locality: payload.locality || undefined,
         city: payload.city,
         state: payload.state,
+        pincode: payload.pincode || undefined,
         email: payload.email,
         phone: payload.phone,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
       });
       const data = response.data;
       const branchId = data.id || (data as any).branch_id;
@@ -284,10 +288,14 @@ export const branchService = {
         {
           branch_name: payload.branch_name,
           address: payload.address,
+          locality: payload.locality,
           city: payload.city,
           state: payload.state,
+          pincode: payload.pincode,
           email: payload.email,
           phone: payload.phone,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
         }
       );
       const data = response.data;
