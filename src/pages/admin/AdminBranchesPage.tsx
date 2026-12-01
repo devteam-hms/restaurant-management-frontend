@@ -33,6 +33,7 @@ import { Modal } from '@/components/common/Modal';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Input } from '@/components/common/Input';
 import { LocationPickerMap, LocationSelectedData } from '@/components/common/LocationPickerMap';
+import { locationService } from '@/services/locationService';
 import { useToast } from '@/context/ToastContext';
 
 export const AdminBranchesPage: React.FC = () => {
@@ -75,6 +76,11 @@ export const AdminBranchesPage: React.FC = () => {
   const [formattedAddress, setFormattedAddress] = useState('');
   const [locationSource, setLocationSource] = useState<'gps' | 'search' | 'manual_pin' | undefined>(undefined);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [geocodingProvider, setGeocodingProvider] = useState<string | null>(null);
+  const [geocodingPlaceId, setGeocodingPlaceId] = useState<string | null>(null);
+  const [providerPrecision, setProviderPrecision] = useState<string | null>(null);
+  const [providerConfidence, setProviderConfidence] = useState<number | null>(null);
+  const [providerMatched, setProviderMatched] = useState<boolean>(false);
   const [isPinConfirmed, setIsPinConfirmed] = useState(false);
   const [openingHours, setOpeningHours] = useState('18:00 – 23:30');
   const [capacity, setCapacity] = useState(60);
@@ -108,6 +114,23 @@ export const AdminBranchesPage: React.FC = () => {
     if (data.location_source) setLocationSource(data.location_source);
     if (typeof data.gps_accuracy_meters === 'number') {
       setGpsAccuracy(data.gps_accuracy_meters);
+    } else if (data.gps_accuracy_meters === null) {
+      setGpsAccuracy(null);
+    }
+    if (data.geocoding_provider !== undefined) {
+      setGeocodingProvider(data.geocoding_provider || null);
+    }
+    if (data.geocoding_place_id !== undefined) {
+      setGeocodingPlaceId(data.geocoding_place_id || null);
+    }
+    if (data.provider_precision !== undefined) {
+      setProviderPrecision(data.provider_precision || null);
+    }
+    if (data.provider_confidence !== undefined) {
+      setProviderConfidence(data.provider_confidence ?? null);
+    }
+    if (typeof data.provider_matched === 'boolean') {
+      setProviderMatched(data.provider_matched);
     }
     if (typeof data.isConfirmed === 'boolean') {
       setIsPinConfirmed(data.isConfirmed);
@@ -130,6 +153,11 @@ export const AdminBranchesPage: React.FC = () => {
     setFormattedAddress('');
     setLocationSource(undefined);
     setGpsAccuracy(null);
+    setGeocodingProvider(null);
+    setGeocodingPlaceId(null);
+    setProviderPrecision(null);
+    setProviderConfidence(null);
+    setProviderMatched(false);
     setIsPinConfirmed(false);
     setOpeningHours('12:00 – 23:30 (Daily)');
     setCapacity(80);
@@ -151,6 +179,11 @@ export const AdminBranchesPage: React.FC = () => {
     setFormattedAddress(b.formatted_address || '');
     setLocationSource(b.location_source);
     setGpsAccuracy(b.gps_accuracy_meters ?? null);
+    setGeocodingProvider(b.geocoding_provider || null);
+    setGeocodingPlaceId(b.geocoding_place_id || null);
+    setProviderPrecision(null);
+    setProviderConfidence(null);
+    setProviderMatched(Boolean(b.geocoding_status === 'completed'));
     const bLat =
       typeof b.latitude === 'number' && !isNaN(b.latitude)
         ? b.latitude
@@ -165,7 +198,7 @@ export const AdminBranchesPage: React.FC = () => {
         : null;
     setLatitude(bLat);
     setLongitude(bLon);
-    setIsPinConfirmed(Boolean(bLat !== null && bLon !== null));
+    setIsPinConfirmed(Boolean(b.location_confirmed && bLat !== null && bLon !== null));
     setOpeningHours(b.opening_hours || '18:00 – 23:30');
     setCapacity(b.capacity || 60);
     setFormRestaurantId(b.restaurant_id);
@@ -262,8 +295,9 @@ export const AdminBranchesPage: React.FC = () => {
     }
 
     try {
+      let savedBranchId: string | null = null;
       if (editingBranch) {
-        await dispatch(
+        const updated = await dispatch(
           updateBranch({
             id: editingBranch.branch_id,
             payload: {
@@ -279,6 +313,9 @@ export const AdminBranchesPage: React.FC = () => {
               country: 'India',
               location_source: locationSource,
               gps_accuracy_meters: gpsAccuracy,
+              location_confirmed: true,
+              geocoding_provider: geocodingProvider || undefined,
+              geocoding_place_id: geocodingPlaceId || undefined,
               email,
               phone,
               latitude: Number(latitude),
@@ -289,9 +326,10 @@ export const AdminBranchesPage: React.FC = () => {
             restaurantId: selectedRestaurantId || undefined,
           })
         ).unwrap();
+        savedBranchId = updated.id || editingBranch.branch_id;
         success('Branch Updated', `${branchName} details saved.`);
       } else {
-        await dispatch(
+        const created = await dispatch(
           createBranch({
             restaurant_id: formRestaurantId,
             branch_name: branchName,
@@ -306,6 +344,9 @@ export const AdminBranchesPage: React.FC = () => {
             country: 'India',
             location_source: locationSource,
             gps_accuracy_meters: gpsAccuracy,
+            location_confirmed: true,
+            geocoding_provider: geocodingProvider || undefined,
+            geocoding_place_id: geocodingPlaceId || undefined,
             email,
             phone,
             latitude: Number(latitude),
@@ -314,7 +355,40 @@ export const AdminBranchesPage: React.FC = () => {
             capacity,
           })
         ).unwrap();
+        savedBranchId = created.id || (created as any).branch_id || null;
         success('Branch Created', `${branchName} location established.`);
+      }
+
+      if (savedBranchId) {
+        await locationService
+          .saveBranchLocation(savedBranchId, {
+            latitude: Number(latitude),
+            longitude: Number(longitude),
+            address: {
+              street: address.trim(),
+              locality: locality.trim(),
+              city: city.trim(),
+              state: state.trim(),
+              pincode: pincode.trim(),
+              country: 'India',
+              formatted_address:
+                formattedAddress.trim() ||
+                [address, locality, city, state, pincode, 'India']
+                  .filter(Boolean)
+                  .join(', '),
+              district: district.trim(),
+            },
+            owner_confirmed: true,
+            source: geocodingProvider || locationSource || 'manual_pin',
+            provider_place_id: geocodingPlaceId,
+            provider_precision: providerPrecision,
+            provider_confidence: providerConfidence,
+            provider_matched: providerMatched,
+            gps_accuracy_meters: gpsAccuracy,
+          })
+          .catch(() => {
+            // Branch record already saved with coordinates; metadata sync failure is non-fatal
+          });
       }
       setModalOpen(false);
     } catch (e: any) {
@@ -542,11 +616,12 @@ export const AdminBranchesPage: React.FC = () => {
               defaultCenter={
                 latitude !== null && longitude !== null
                   ? [latitude, longitude]
-                  : [22.4899, 88.3951]
+                  : [22.5726, 88.3639]
               }
               height="330px"
               isConfirmed={isPinConfirmed}
               onConfirmPin={() => setIsPinConfirmed(true)}
+              onUnlockPin={() => setIsPinConfirmed(false)}
             />
           </div>
 

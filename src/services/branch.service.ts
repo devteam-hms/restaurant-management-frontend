@@ -221,14 +221,23 @@ export const branchService = {
         restaurant_id: payload.restaurant_id,
         branch_name: payload.branch_name,
         address: payload.address,
+        street_address: payload.street_address || payload.address,
         locality: payload.locality || undefined,
+        district: payload.district || undefined,
         city: payload.city,
         state: payload.state,
         pincode: payload.pincode || undefined,
+        formatted_address: payload.formatted_address || undefined,
+        country: payload.country || 'India',
         email: payload.email,
         phone: payload.phone,
         latitude: payload.latitude,
         longitude: payload.longitude,
+        location_source: payload.location_source,
+        gps_accuracy_meters: payload.gps_accuracy_meters ?? undefined,
+        location_confirmed: payload.location_confirmed ?? false,
+        geocoding_provider: payload.geocoding_provider || undefined,
+        geocoding_place_id: payload.geocoding_place_id || undefined,
       });
       const data = response.data;
       const branchId = data.id || (data as any).branch_id;
@@ -288,14 +297,23 @@ export const branchService = {
         {
           branch_name: payload.branch_name,
           address: payload.address,
+          street_address: payload.street_address,
           locality: payload.locality,
+          district: payload.district,
           city: payload.city,
           state: payload.state,
           pincode: payload.pincode,
+          formatted_address: payload.formatted_address,
+          country: payload.country,
           email: payload.email,
           phone: payload.phone,
           latitude: payload.latitude,
           longitude: payload.longitude,
+          location_source: payload.location_source,
+          gps_accuracy_meters: payload.gps_accuracy_meters ?? undefined,
+          location_confirmed: payload.location_confirmed,
+          geocoding_provider: payload.geocoding_provider,
+          geocoding_place_id: payload.geocoding_place_id,
         }
       );
       const data = response.data;

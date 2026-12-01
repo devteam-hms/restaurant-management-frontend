@@ -45,12 +45,19 @@ export interface NearbyRestaurantItem {
   restaurant_name: string;
   restaurant_description?: string | null;
   image?: string | null;
+  image_url?: string | null;
   branch_id: string;
   branch_name?: string | null;
   branch_address: string;
+  locality?: string | null;
   city?: string | null;
   state?: string | null;
+  pincode?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  distance_meters?: number | null;
   distance_km: number;
+  distance_type?: string;
 }
 
 export interface NearbyRestaurantsResponse {
@@ -58,6 +65,7 @@ export interface NearbyRestaurantsResponse {
   message: string;
   search_location: string;
   search_radius_km: number;
+  distance_type?: string;
   total_results: number;
   restaurants: NearbyRestaurantItem[];
 }

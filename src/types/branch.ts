@@ -12,6 +12,9 @@ export interface CreateBranchPayload {
   country?: string;
   location_source?: 'gps' | 'search' | 'manual_pin';
   gps_accuracy_meters?: number | null;
+  location_confirmed?: boolean;
+  geocoding_provider?: string | null;
+  geocoding_place_id?: string | null;
   email: string;
   phone: string;
   latitude?: number;
@@ -33,6 +36,9 @@ export interface UpdateBranchPayload {
   country?: string;
   location_source?: 'gps' | 'search' | 'manual_pin';
   gps_accuracy_meters?: number | null;
+  location_confirmed?: boolean;
+  geocoding_provider?: string | null;
+  geocoding_place_id?: string | null;
   email?: string;
   phone?: string;
   latitude?: number;
@@ -56,6 +62,9 @@ export interface BranchItem {
   country?: string;
   location_source?: 'gps' | 'search' | 'manual_pin';
   gps_accuracy_meters?: number | null;
+  location_confirmed?: boolean;
+  geocoding_provider?: string | null;
+  geocoding_place_id?: string | null;
   email: string;
   phone?: string;
   latitude?: number;
@@ -87,6 +96,9 @@ export interface BranchResponse {
   country?: string;
   location_source?: 'gps' | 'search' | 'manual_pin';
   gps_accuracy_meters?: number | null;
+  location_confirmed?: boolean;
+  geocoding_provider?: string | null;
+  geocoding_place_id?: string | null;
   email: string;
   phone: string;
   latitude?: number;
