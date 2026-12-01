@@ -103,41 +103,52 @@ export const CustomerSidebar: React.FC = () => {
       )}
 
       {/* Customer profile card footer */}
-      <div className="p-4 border-t border-border/80 bg-surface-secondary/40 shrink-0">
-        <div className="flex items-center gap-3">
-          {user?.avatar && resolveAvatarUrl(user.avatar) ? (
-            <img
-              src={resolveAvatarUrl(user.avatar)}
-              alt=""
-              onError={(e) => {
-                (e.target as HTMLElement).style.display = 'none';
-              }}
-              className="w-9 h-9 rounded-full object-cover border border-primary/40 shrink-0"
-            />
-          ) : (
-            <div className="w-9 h-9 rounded-full bg-primary/20 text-primary border border-primary/40 flex items-center justify-center font-bold text-xs shrink-0">
-              {(user?.name || user?.email || 'C')[0].toUpperCase()}
+          <div className="p-4 border-t border-border/80 bg-surface-secondary/40 shrink-0 relative z-20">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('/customer/profile')}
+                title="My Profile"
+                className="flex items-center gap-3 flex-1 min-w-0 overflow-hidden text-left rounded-xl p-1 -m-1 hover:bg-surface-secondary transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary/40"
+              >
+                {user?.avatar && resolveAvatarUrl(user.avatar) ? (
+                  <img
+                    src={resolveAvatarUrl(user.avatar)}
+                    alt=""
+                    onError={(e) => {
+                      (e.target as HTMLElement).style.display = 'none';
+                    }}
+                    className="w-9 h-9 rounded-full object-cover border border-primary/40 shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-primary/20 text-primary border border-primary/40 flex items-center justify-center font-bold text-xs shrink-0">
+                    {(user?.name || user?.email || 'C')[0].toUpperCase()}
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-foreground truncate leading-tight">
+                    {user?.name || 'Valued Diner'}
+                  </p>
+                  <p className="text-[10px] text-primary/80 uppercase tracking-wider truncate">
+                    RMS Privilege Member
+                  </p>
+                </div>
+              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <ThemeToggle size="sm" className="shrink-0 cursor-pointer" />
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="p-1.5 text-muted hover:text-danger rounded-md hover:bg-surface transition-colors shrink-0 cursor-pointer"
+                  title="Log Out"
+                  aria-label="Log Out"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-          )}
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-foreground truncate leading-tight">
-              {user?.name || 'Valued Diner'}
-            </p>
-            <p className="text-[10px] text-primary/80 uppercase tracking-wider truncate">
-              RMS Privilege Member
-            </p>
           </div>
-          <ThemeToggle size="sm" />
-          <button
-            onClick={handleLogout}
-            className="p-1.5 text-muted hover:text-danger rounded-md hover:bg-surface transition-colors"
-            title="Log Out"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-    </aside>
-  );
+        </aside>
+        );
 };
 
