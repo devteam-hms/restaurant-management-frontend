@@ -30,6 +30,7 @@ import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { Input } from '@/components/common/Input';
 import { Badge } from '@/components/common/Badge';
+import { CustomSelect } from '@/components/common/CustomSelect';
 import { userService } from '@/services/user.service';
 import { tenantService } from '@/services/tenant.service';
 import { apiClient } from '@/services/api';
@@ -478,7 +479,7 @@ export const AdminUsersPage: React.FC = () => {
         </div>
 
         {/* Filters and Search Bar */}
-        <Card elevation="glass" className="p-4">
+        <Card elevation="glass" className="p-4 overflow-visible relative z-20">
           <form onSubmit={handleSearchSubmit} className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
             {/* Search input */}
             <div className="relative flex-1">
@@ -488,57 +489,69 @@ export const AdminUsersPage: React.FC = () => {
                 placeholder="Search by user name or email address..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-surface-secondary border border-border rounded-xl text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-primary/60 transition-colors"
+                className="w-full pl-9 pr-4 py-2 bg-surface-secondary border border-border rounded-2xl text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-primary/60 transition-colors"
               />
             </div>
 
             {/* Filter Dropdowns */}
             <div className="flex flex-wrap items-center gap-2">
               {/* Role filter */}
-              <select
+              <CustomSelect
+                compact
                 value={selectedRole}
-                onChange={(e) => {
-                  setSelectedRole(e.target.value);
+                onChange={(val) => {
+                  setSelectedRole(val);
                   setPage(1);
                 }}
-                className="px-3 py-2 bg-surface-secondary border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary/60 transition-colors"
-              >
-                <option value="">All Roles</option>
-                <option value="MANAGER">Manager</option>
-                <option value="STAFF">Staff</option>
-                <option value="CUSTOMER">Customer</option>
-                <option value="OWNER">Owner</option>
-              </select>
+                placeholder="All Roles"
+                className="min-w-[140px]"
+                menuClassName="min-w-[190px]"
+                options={[
+                  { value: '', label: 'All Roles' },
+                  { value: 'MANAGER', label: 'Manager' },
+                  { value: 'STAFF', label: 'Staff' },
+                  { value: 'CUSTOMER', label: 'Customer' },
+                  { value: 'OWNER', label: 'Owner' },
+                ]}
+              />
 
               {/* Invitation Status filter */}
-              <select
+              <CustomSelect
+                compact
                 value={selectedInvitationStatus}
-                onChange={(e) => {
-                  setSelectedInvitationStatus(e.target.value);
+                onChange={(val) => {
+                  setSelectedInvitationStatus(val);
                   setPage(1);
                 }}
-                className="px-3 py-2 bg-surface-secondary border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary/60 transition-colors"
-              >
-                <option value="">All Invitation Statuses</option>
-                <option value="PENDING">Pending</option>
-                <option value="ACCEPTED">Accepted</option>
-                <option value="FAILED">Failed</option>
-                <option value="EXPIRED">Expired</option>
-              </select>
+                placeholder="All Invitation Statuses"
+                className="min-w-[185px]"
+                menuClassName="min-w-[215px]"
+                options={[
+                  { value: '', label: 'All Invitation Statuses' },
+                  { value: 'PENDING', label: 'Pending' },
+                  { value: 'ACCEPTED', label: 'Accepted' },
+                  { value: 'FAILED', label: 'Failed' },
+                  { value: 'EXPIRED', label: 'Expired' },
+                ]}
+              />
 
               {/* Account Status filter */}
-              <select
+              <CustomSelect
+                compact
                 value={selectedAccountStatus}
-                onChange={(e) => {
-                  setSelectedAccountStatus(e.target.value);
+                onChange={(val) => {
+                  setSelectedAccountStatus(val);
                   setPage(1);
                 }}
-                className="px-3 py-2 bg-surface-secondary border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary/60 transition-colors"
-              >
-                <option value="">All Account Statuses</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </select>
+                placeholder="All Account Statuses"
+                className="min-w-[175px]"
+                menuClassName="min-w-[205px]"
+                options={[
+                  { value: '', label: 'All Account Statuses' },
+                  { value: 'ACTIVE', label: 'Active' },
+                  { value: 'INACTIVE', label: 'Inactive' },
+                ]}
+              />
 
               {(searchQuery || selectedRole || selectedInvitationStatus || selectedAccountStatus) && (
                 <Button type="button" variant="ghost" size="sm" onClick={handleResetFilters} className="text-xs text-muted">
@@ -1003,23 +1016,26 @@ export const AdminUsersPage: React.FC = () => {
               <label className="text-xs font-medium text-foreground">
                 Restaurant Portfolio <span className="text-muted">(Optional)</span>
               </label>
-              <select
+              <CustomSelect
+                compact
+                placement="top"
                 value={inviteRestaurantId}
-                onChange={(e) => {
-                  setInviteRestaurantId(e.target.value);
-                  const rel = branches.filter((b) => b.restaurant_id === e.target.value);
+                onChange={(val) => {
+                  setInviteRestaurantId(val);
+                  const rel = branches.filter((b) => b.restaurant_id === val);
                   if (rel.length > 0) setInviteBranchId(rel[0].branch_id);
                   else setInviteBranchId('');
                 }}
-                className="w-full px-3 py-2 bg-surface-secondary border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary/60 transition-colors"
-              >
-                <option value="">All Restaurants / Default</option>
-                {restaurants.map((rest) => (
-                  <option key={rest.restaurant_id} value={rest.restaurant_id}>
-                    {rest.restaurant_name}
-                  </option>
-                ))}
-              </select>
+                placeholder="All Restaurants / Default"
+                menuClassName="z-[110]"
+                options={[
+                  { value: '', label: 'All Restaurants / Default' },
+                  ...restaurants.map((rest) => ({
+                    value: rest.restaurant_id,
+                    label: rest.restaurant_name,
+                  })),
+                ]}
+              />
             </div>
           )}
 
@@ -1029,21 +1045,25 @@ export const AdminUsersPage: React.FC = () => {
               <label className="text-xs font-medium text-foreground">
                 Branch Location <span className="text-muted">(Optional)</span>
               </label>
-              <select
+              <CustomSelect
+                compact
+                placement="top"
                 value={inviteBranchId}
-                onChange={(e) => setInviteBranchId(e.target.value)}
-                className="w-full px-3 py-2 bg-surface-secondary border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary/60 transition-colors"
-              >
-                <option value="">All Branches</option>
-                {(inviteRestaurantId
-                  ? branches.filter((b) => b.restaurant_id === inviteRestaurantId)
-                  : branches
-                ).map((branch) => (
-                  <option key={branch.branch_id} value={branch.branch_id}>
-                    {branch.branch_name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setInviteBranchId(val)}
+                placeholder="All Branches"
+                menuClassName="z-[110]"
+                options={[
+                  { value: '', label: 'All Branches' },
+                  ...(inviteRestaurantId
+                    ? branches.filter((b) => b.restaurant_id === inviteRestaurantId)
+                    : branches
+                  ).map((branch) => ({
+                    value: branch.branch_id,
+                    label: branch.branch_name,
+                    sublabel: branch.city,
+                  })),
+                ]}
+              />
             </div>
           )}
 
