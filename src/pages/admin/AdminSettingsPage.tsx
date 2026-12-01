@@ -10,9 +10,12 @@ import {
   RefreshCw,
   Clock,
   Sparkles,
+  Award,
+  Save,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
+import { loyaltyService } from '@/services/loyalty.service';
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
@@ -29,6 +32,14 @@ export const AdminSettingsPage: React.FC = () => {
   const [tenantDescription, setTenantDescription] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
+  // Loyalty Policy Configuration state
+  const [regBonus, setRegBonus] = useState<number>(100);
+  const [pointValueInr, setPointValueInr] = useState<number>(1.0);
+  const [minRedeemPts, setMinRedeemPts] = useState<number>(10);
+  const [maxRedeemPts, setMaxRedeemPts] = useState<string>('500');
+  const [allowCombineDiscounts, setAllowCombineDiscounts] = useState<boolean>(true);
+  const [isSavingLoyalty, setIsSavingLoyalty] = useState<boolean>(false);
+
   // Sync form inputs when authenticated tenant record is loaded or updated
   useEffect(() => {
     if (tenant) {
@@ -36,6 +47,49 @@ export const AdminSettingsPage: React.FC = () => {
       setTenantDescription(tenant.description || '');
     }
   }, [tenant]);
+
+  useEffect(() => {
+    const activeTid = tenant?.tenant_id || tenantId;
+    if (!activeTid) return;
+    loyaltyService
+      .getPolicy({ tenant_id: activeTid })
+      .then((pol) => {
+        setRegBonus(pol.registration_bonus_points);
+        setPointValueInr(pol.point_value_inr);
+        setMinRedeemPts(pol.min_redemption_points);
+        setMaxRedeemPts(
+          pol.max_redemption_points_per_bill !== null &&
+            pol.max_redemption_points_per_bill !== undefined
+            ? String(pol.max_redemption_points_per_bill)
+            : ''
+        );
+        setAllowCombineDiscounts(pol.allow_combine_with_other_discounts);
+      })
+      .catch(() => {});
+  }, [tenant?.tenant_id, tenantId]);
+
+  const handleSaveLoyaltyPolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingLoyalty(true);
+    try {
+      const parsedMax = maxRedeemPts.trim() ? Number(maxRedeemPts) : null;
+      await loyaltyService.upsertPolicy(
+        {
+          registration_bonus_points: Number(regBonus),
+          point_value_inr: Number(pointValueInr),
+          min_redemption_points: Number(minRedeemPts),
+          max_redemption_points_per_bill: parsedMax,
+          allow_combine_with_other_discounts: allowCombineDiscounts,
+        },
+        tenant?.tenant_id || tenantId || undefined
+      );
+      toast.success('Loyalty Policy Saved', 'Tenant loyalty conversion and redemption rules updated.');
+    } catch (err: any) {
+      toast.error('Policy Save Failed', err?.message || 'Unable to save loyalty policy');
+    } finally {
+      setIsSavingLoyalty(false);
+    }
+  };
 
   const handleSaveTenant = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,6 +358,79 @@ export const AdminSettingsPage: React.FC = () => {
             </p>
           </div>
         </div>
+
+        {/* 4. CONFIGURABLE LOYALTY POINTS & REDEMPTION POLICY */}
+        <form
+          onSubmit={handleSaveLoyaltyPolicy}
+          className="rounded-2xl border border-border bg-surface p-8 shadow-luxury space-y-6"
+        >
+          <div className="flex items-center gap-3 pb-4 border-b border-border/80">
+            <span className="text-xs font-bold text-primary font-serif tracking-wider flex items-center justify-center w-9 h-9 rounded-full border border-primary/40 bg-primary/10 shrink-0">
+              <Award className="w-4 h-4 text-primary" />
+            </span>
+            <div>
+              <h3 className="font-serif text-2xl font-normal text-foreground">
+                Loyalty Points & Redemption Policy
+              </h3>
+              <p className="text-xs text-muted">
+                Configure welcome bonus, point-to-rupee conversion rate, and bill redemption guardrails
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Input
+              label="Registration Bonus (pts)"
+              type="number"
+              min={0}
+              value={regBonus}
+              onChange={(e) => setRegBonus(Number(e.target.value))}
+              required
+            />
+            <Input
+              label="1 Point Value (₹ INR)"
+              type="number"
+              min={0.01}
+              step={0.01}
+              value={pointValueInr}
+              onChange={(e) => setPointValueInr(Number(e.target.value))}
+              required
+            />
+            <Input
+              label="Min Redemption (pts)"
+              type="number"
+              min={1}
+              value={minRedeemPts}
+              onChange={(e) => setMinRedeemPts(Number(e.target.value))}
+              required
+            />
+            <Input
+              label="Max Points / Bill"
+              type="number"
+              min={1}
+              value={maxRedeemPts}
+              onChange={(e) => setMaxRedeemPts(e.target.value)}
+              placeholder="Unlimited"
+            />
+          </div>
+
+          <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={allowCombineDiscounts}
+              onChange={(e) => setAllowCombineDiscounts(e.target.checked)}
+              className="rounded border-border text-primary focus:ring-primary"
+            />
+            <span>Allow combining loyalty points with manual bill discounts</span>
+          </label>
+
+          <div className="pt-4 border-t border-border flex justify-end">
+            <Button type="submit" variant="primary" size="md" isLoading={isSavingLoyalty} className="gap-2">
+              <Save className="w-4 h-4" />
+              <span>Save Loyalty Policy</span>
+            </Button>
+          </div>
+        </form>
         </div>
       </div>
     </div>
