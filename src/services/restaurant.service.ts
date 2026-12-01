@@ -72,7 +72,77 @@ const DEFAULT_IMAGES = [
   'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1200&q=85',
 ];
 
+function hydrateRestaurantList(list: RestaurantItem[]): RestaurantItem[] {
+  const storedMeta = getStoredRestaurantMetadata();
+  return list.map((r, idx) => {
+    const meta = storedMeta[r.restaurant_id] || storedMeta[(r as any).id] || {};
+    return {
+      ...r,
+      restaurant_name: r.restaurant_name || (r as any).name || 'Fine Dining Restaurant',
+      image: meta.image || r.image || DEFAULT_IMAGES[idx % DEFAULT_IMAGES.length],
+      cuisine: meta.cuisine || r.cuisine || 'North Indian & Mughlai Delicacies',
+      address: meta.address || r.address || 'Heritage Quarter, City Center',
+      rating: r.rating || 4.9,
+    };
+  });
+}
+
 export const restaurantService = {
+  /**
+   * Retrieve paginated active restaurants for public/customer discovery
+   * GET /restaurants/public
+   */
+  async getPublicRestaurants(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResponse<RestaurantItem>> {
+    try {
+      const response = await apiClient.get<PaginatedResponse<RestaurantItem>>(
+        '/restaurants/public',
+        {
+          params: {
+            page: params?.page ?? 1,
+            limit: params?.limit ?? 50,
+          },
+        }
+      );
+      const hydrated = hydrateRestaurantList(response.data.data || []);
+      const totalCount =
+        (response.data as any).pagination?.total_records ??
+        response.data.total ??
+        hydrated.length;
+      return {
+        ...response.data,
+        data: hydrated,
+        total: totalCount,
+      };
+    } catch (err: any) {
+      const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
+      const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
+      if (isNetworkErr && enableMock) {
+        const filtered = hydrateRestaurantList(restaurantsCache);
+        return {
+          data: filtered,
+          total: filtered.length,
+          page: params?.page ?? 1,
+          limit: params?.limit ?? 50,
+          total_pages: Math.ceil(filtered.length / (params?.limit ?? 50)) || 1,
+        };
+      }
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Retrieve single public restaurant by ID
+   */
+  async getPublicRestaurantById(restaurantId: string): Promise<RestaurantItem> {
+    const res = await this.getPublicRestaurants({ page: 1, limit: 100 });
+    const found = res.data.find((r) => r.restaurant_id === restaurantId);
+    if (found) return found;
+    throw new Error('Restaurant not found');
+  },
+
   /**
    * Retrieve paginated restaurants
    * GET /restaurants
@@ -94,19 +164,7 @@ export const restaurantService = {
         }
       );
 
-      const storedMeta = getStoredRestaurantMetadata();
-
-      const hydrated = (response.data.data || []).map((r, idx) => {
-        const meta = storedMeta[r.restaurant_id] || storedMeta[(r as any).id] || {};
-        return {
-          ...r,
-          restaurant_name: r.restaurant_name || (r as any).name || 'Fine Dining Restaurant',
-          image: meta.image || r.image || DEFAULT_IMAGES[idx % DEFAULT_IMAGES.length],
-          cuisine: meta.cuisine || r.cuisine || 'North Indian & Mughlai Delicacies',
-          address: meta.address || r.address || 'Heritage Quarter, City Center',
-          rating: r.rating || 4.9,
-        };
-      });
+      const hydrated = hydrateRestaurantList(response.data.data || []);
 
       const totalCount =
         (response.data as any).pagination?.total_records ??
@@ -122,16 +180,7 @@ export const restaurantService = {
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
-        const storedMeta = getStoredRestaurantMetadata();
-        let filtered = restaurantsCache.map((r, idx) => {
-          const meta = storedMeta[r.restaurant_id] || storedMeta[(r as any).id] || {};
-          return {
-            ...r,
-            image: meta.image || r.image || DEFAULT_IMAGES[idx % DEFAULT_IMAGES.length],
-            cuisine: meta.cuisine || r.cuisine || 'North Indian & Mughlai Delicacies',
-            address: meta.address || r.address || 'Heritage Quarter, City Center',
-          };
-        });
+        let filtered = hydrateRestaurantList(restaurantsCache);
         if (params?.tenant_id) {
           filtered = filtered.filter(r => r.tenant_id === params.tenant_id);
         }

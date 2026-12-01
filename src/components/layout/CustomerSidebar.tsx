@@ -22,8 +22,8 @@ export const CustomerSidebar: React.FC = () => {
   const navigate = useNavigate();
 
   const navItems = [
-    { label: 'Overview', path: '/customer', icon: Sparkles, end: true },
-    { label: 'Explore Restaurants', path: '/customer/explore', icon: Compass },
+    { label: 'Explore Nearby Restaurants', path: '/customer', icon: Sparkles, end: true },
+    { label: 'Explore Menu', path: '/customer/explore', icon: Compass },
     {
       label: 'My Orders',
       path: '/customer/orders',
