@@ -110,8 +110,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const storedUser = TokenStorage.getUser();
       const token = TokenStorage.getAccessToken();
       const storedRoleType = TokenStorage.getSelectedRoleType();
+      const mockFallbackEnabled = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
 
-      if (token && storedUser) {
+      if (token && token.startsWith('mock_jwt_') && !mockFallbackEnabled) {
+        // Purge stale offline demo session so real backend auth & data load cleanly
+        TokenStorage.clearAll();
+      } else if (token && storedUser) {
         const sanitized: AuthUser = {
           ...storedUser,
           roles: normalizeRoles(storedUser.roles, storedRoleType || undefined),

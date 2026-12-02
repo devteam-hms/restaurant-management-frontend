@@ -61,7 +61,7 @@ export function extractErrorMessage(error: any, fallbackMessage = 'An unexpected
 
     // Network / Offline errors
     if (error.code === 'ERR_NETWORK') {
-      return 'Backend service is currently unreachable. Operating in interactive demo mode.';
+      return 'Unable to reach backend service. Please ensure the FastAPI server is running on port 8000.';
     }
     if (error.code === 'ECONNABORTED') {
       return 'The server took too long to respond. Request timed out.';
