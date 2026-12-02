@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Receipt,
   Eye,
@@ -14,6 +15,7 @@ import {
   GitBranch,
   Search,
   Award,
+  AlertCircle,
 } from 'lucide-react';
 import { BillItem, PaymentMethod, PaymentStatus } from '@/types/bill';
 import { BillLoyaltyEligibility } from '@/types/loyalty';
@@ -40,6 +42,7 @@ import {
 import { fetchOrders } from '@/store/slices/orderSlice';
 import { fetchRestaurants } from '@/store/slices/restaurantSlice';
 import { fetchBranches } from '@/store/slices/branchSlice';
+import { fetchTaxes } from '@/store/slices/taxSlice';
 
 export const AdminBillsPage: React.FC = () => {
   const dispatch = useAppDispatch();
@@ -47,6 +50,7 @@ export const AdminBillsPage: React.FC = () => {
   const { items: orders } = useAppSelector((state) => state.orders);
   const { items: restaurants, isLoading: loadingRestaurants } = useAppSelector((state) => state.restaurants);
   const { items: branches, isLoading: loadingBranches } = useAppSelector((state) => state.branches);
+  const { items: taxConfigs, isLoading: loadingTaxes } = useAppSelector((state) => state.taxes);
 
   // Hierarchy States (Restaurant -> Branch Filter)
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string>('');
@@ -94,6 +98,7 @@ export const AdminBillsPage: React.FC = () => {
         dispatch(fetchOrders({ limit: 100 })),
         dispatch(fetchRestaurants({ page: 1, limit: 100 })),
         dispatch(fetchBranches({ limit: 100 })),
+        dispatch(fetchTaxes()),
       ]);
     } catch (e: any) {
       if (!silent) {
@@ -554,6 +559,24 @@ export const AdminBillsPage: React.FC = () => {
         maxWidth="md"
       >
         <form onSubmit={handleGenerate} className="space-y-4">
+          {!loadingTaxes && !taxConfigs.some((t) => t.is_active) && (
+            <div className="p-3 rounded-xl bg-warning/15 border border-warning/30 text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+              <div className="space-y-1 text-foreground/90">
+                <p className="font-semibold text-warning">No Active Tax Configuration Found</p>
+                <p>
+                  Configure at least one active tax rate in MongoDB before generating a bill.{' '}
+                  <Link
+                    to="/admin/taxes"
+                    onClick={() => setGenerateModalOpen(false)}
+                    className="text-primary font-semibold underline"
+                  >
+                    Configure Tax Rate →
+                  </Link>
+                </p>
+              </div>
+            </div>
+          )}
           <div className="space-y-1.5">
             <label className="block text-xs uppercase tracking-wider font-medium text-muted">
               Select Authorized Order

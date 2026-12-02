@@ -1,118 +1,228 @@
+import { apiClient, extractErrorMessage } from './api';
+import { PaginatedResponse } from '@/types/api';
+import { TokenStorage } from '@/lib/token-storage';
 import {
   TaxConfigItem,
   CreateTaxConfigPayload,
   UpdateTaxConfigPayload,
 } from '@/types/tax';
-import { INITIAL_TAX_CONFIGS } from './mockData';
 
-const TAX_STORAGE_KEY = 'rms_tax_configs';
-
-function getStoredTaxConfigs(): TaxConfigItem[] {
-  if (typeof window !== 'undefined') {
-    try {
-      const raw = localStorage.getItem(TAX_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.warn('Could not read tax configs from localStorage', e);
-    }
-  }
-  return [...INITIAL_TAX_CONFIGS];
+interface BackendTaxConfiguration {
+  id?: string;
+  _id?: string;
+  tax_name: string;
+  tax_percentage: number;
+  description?: string | null;
+  tenant_id?: string | null;
+  branch_id?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
-function saveStoredTaxConfigs(configs: TaxConfigItem[]): void {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(TAX_STORAGE_KEY, JSON.stringify(configs));
-    } catch (e) {
-      console.warn('Could not save tax configs to localStorage', e);
-    }
+function mapBackendTax(item: BackendTaxConfiguration): TaxConfigItem {
+  return {
+    id: item.id || item._id || '',
+    name: item.tax_name,
+    tax_percentage: Number(item.tax_percentage ?? 0),
+    description: item.description || undefined,
+    is_active: Boolean(item.is_active),
+    tenant_id: item.tenant_id ?? null,
+    branch_id: item.branch_id ?? null,
+    created_at: item.created_at,
+    updated_at: item.updated_at,
+  };
+}
+
+function resolveTenantId(explicitTenantId?: string | null): string | undefined {
+  const candidate = explicitTenantId ?? TokenStorage.getCurrentTenantId();
+  if (
+    candidate &&
+    candidate.trim() !== '' &&
+    candidate !== 'global' &&
+    candidate !== 'tenant-rms-001'
+  ) {
+    return candidate.trim();
   }
+  return undefined;
 }
 
 export const taxService = {
   /**
-   * Get all tax configurations (local storage backed, aligns with backend 5% tax engine)
+   * Fetch all tax configurations for the authenticated tenant from MongoDB.
+   * GET /tax-configurations
    */
-  async getTaxConfigs(): Promise<TaxConfigItem[]> {
-    return getStoredTaxConfigs();
+  async getTaxConfigs(params?: {
+    tenant_id?: string;
+    branch_id?: string;
+    is_active?: boolean;
+  }): Promise<TaxConfigItem[]> {
+    try {
+      const response = await apiClient.get<PaginatedResponse<BackendTaxConfiguration>>(
+        '/tax-configurations',
+        {
+          params: {
+            page: 1,
+            limit: 100,
+            tenant_id: params?.tenant_id || undefined,
+            branch_id: params?.branch_id || undefined,
+            is_active: params?.is_active,
+          },
+        }
+      );
+      return (response.data?.data || []).map(mapBackendTax);
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
   },
 
   /**
-   * Get currently active tax configuration
+   * Resolve currently active tax configuration following backend precedence:
+   * branch-specific -> tenant-wide -> global.
    */
-  async getActiveTax(): Promise<TaxConfigItem | null> {
-    const list = getStoredTaxConfigs();
-    return list.find(t => t.is_active) || list[0] || null;
+  async getActiveTax(branchId?: string | null): Promise<TaxConfigItem | null> {
+    const activeList = await this.getTaxConfigs({ is_active: true });
+    if (branchId) {
+      const branchMatch = activeList.find((t) => t.branch_id === branchId && t.is_active);
+      if (branchMatch) return branchMatch;
+    }
+    const tenantWide = activeList.find((t) => !t.branch_id && t.tenant_id && t.is_active);
+    if (tenantWide) return tenantWide;
+
+    const globalRule = activeList.find((t) => !t.tenant_id && !t.branch_id && t.is_active);
+    return globalRule || activeList[0] || null;
   },
 
   /**
-   * Create new tax configuration
+   * Create a new active tax configuration in MongoDB.
+   * If replace_existing is true and an active rule exists for the same scope, deactivates it first.
+   * POST /tax-configurations
    */
   async createTaxConfig(payload: CreateTaxConfigPayload): Promise<TaxConfigItem> {
-    const current = getStoredTaxConfigs();
-    if (payload.is_active) {
-      current.forEach(t => (t.is_active = false));
+    try {
+      const resolvedTenantId = resolveTenantId(payload.tenant_id);
+      const targetBranchId = payload.branch_id?.trim() || undefined;
+
+      if (payload.replace_existing) {
+        const existingActive = await this.getTaxConfigs({
+          tenant_id: resolvedTenantId,
+          is_active: true,
+        });
+        const conflict = existingActive.find(
+          (t) =>
+            t.is_active &&
+            (t.branch_id || undefined) === targetBranchId &&
+            (resolvedTenantId ? t.tenant_id === resolvedTenantId : true)
+        );
+        if (conflict) {
+          await apiClient.delete(`/tax-configurations/${encodeURIComponent(conflict.id)}`);
+        }
+      }
+
+      const response = await apiClient.post<BackendTaxConfiguration>('/tax-configurations', {
+        tax_name: payload.name.trim(),
+        tax_percentage: Number(payload.tax_percentage),
+        description: payload.description?.trim() || undefined,
+        tenant_id: resolvedTenantId,
+        branch_id: targetBranchId,
+      });
+
+      return mapBackendTax(response.data);
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
     }
-    const newTax: TaxConfigItem = {
-      id: `tax-${Date.now()}`,
-      name: payload.name,
-      tax_percentage: payload.tax_percentage,
-      description: payload.description,
-      is_active: payload.is_active ?? true,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    current.unshift(newTax);
-    saveStoredTaxConfigs(current);
-    return newTax;
   },
 
   /**
-   * Update tax configuration
+   * Update an active tax configuration (or deactivate if is_active=false).
+   * PUT /tax-configurations/{tax_id}
    */
   async updateTaxConfig(id: string, payload: UpdateTaxConfigPayload): Promise<TaxConfigItem> {
-    const current = getStoredTaxConfigs();
-    const idx = current.findIndex(t => t.id === id);
-    if (idx !== -1) {
-      current[idx] = {
-        ...current[idx],
-        ...payload,
-        updated_at: new Date().toISOString(),
-      };
-      saveStoredTaxConfigs(current);
-      return current[idx];
+    try {
+      const hasFieldUpdates =
+        payload.name !== undefined ||
+        payload.tax_percentage !== undefined ||
+        payload.description !== undefined;
+
+      let updated: BackendTaxConfiguration | null = null;
+      if (hasFieldUpdates) {
+        const response = await apiClient.put<BackendTaxConfiguration>(
+          `/tax-configurations/${encodeURIComponent(id)}`,
+          {
+            tax_name: payload.name !== undefined ? payload.name.trim() : undefined,
+            tax_percentage:
+              payload.tax_percentage !== undefined ? Number(payload.tax_percentage) : undefined,
+            description:
+              payload.description !== undefined ? payload.description.trim() : undefined,
+          }
+        );
+        updated = response.data;
+      }
+
+      if (payload.is_active === false) {
+        await apiClient.delete(`/tax-configurations/${encodeURIComponent(id)}`);
+        if (updated) {
+          updated = { ...updated, is_active: false };
+        } else {
+          const all = await this.getTaxConfigs();
+          const match = all.find((t) => t.id === id);
+          if (match) return { ...match, is_active: false };
+        }
+      }
+
+      if (updated) {
+        return mapBackendTax(updated);
+      }
+
+      const refreshed = await apiClient.get<BackendTaxConfiguration>(
+        `/tax-configurations/${encodeURIComponent(id)}`
+      );
+      return mapBackendTax(refreshed.data);
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
     }
-    throw new Error('Tax configuration not found');
   },
 
   /**
-   * Activate a specific tax configuration (deactivates others)
+   * Activate an archived tax configuration by deactivating any current active rule
+   * in the same scope and creating an active rule with the archived parameters.
    */
   async activateTaxConfig(id: string): Promise<TaxConfigItem> {
-    const current = getStoredTaxConfigs();
-    current.forEach(t => {
-      t.is_active = t.id === id;
-      if (t.is_active) {
-        t.updated_at = new Date().toISOString();
+    try {
+      const targetRes = await apiClient.get<BackendTaxConfiguration>(
+        `/tax-configurations/${encodeURIComponent(id)}`
+      );
+      const target = mapBackendTax(targetRes.data);
+
+      if (target.is_active) {
+        return target;
       }
-    });
-    saveStoredTaxConfigs(current);
-    const activated = current.find(t => t.id === id);
-    if (activated) return activated;
-    throw new Error('Tax configuration not found');
+
+      return await this.createTaxConfig({
+        name: target.name,
+        tax_percentage: target.tax_percentage,
+        description: target.description,
+        tenant_id: target.tenant_id || undefined,
+        branch_id: target.branch_id || undefined,
+        replace_existing: true,
+      });
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
   },
 
   /**
-   * Delete tax configuration
+   * Soft-deactivate a tax configuration in MongoDB.
+   * DELETE /tax-configurations/{tax_id}
    */
   async deleteTaxConfig(id: string): Promise<{ message: string }> {
-    const current = getStoredTaxConfigs().filter(t => t.id !== id);
-    saveStoredTaxConfigs(current);
-    return { message: 'Tax configuration removed successfully.' };
+    try {
+      const response = await apiClient.delete<{ message: string }>(
+        `/tax-configurations/${encodeURIComponent(id)}`
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
   },
 };

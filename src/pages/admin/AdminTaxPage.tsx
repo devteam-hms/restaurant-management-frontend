@@ -1,12 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { Percent, Plus, Edit3, CheckCircle, ShieldCheck, History, AlertCircle } from 'lucide-react';
+import {
+  Plus,
+  Edit3,
+  CheckCircle,
+  ShieldCheck,
+  History,
+  AlertCircle,
+  XCircle,
+} from 'lucide-react';
 import { TaxConfigItem } from '@/types/tax';
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Input } from '@/components/common/Input';
+import { CustomSelect } from '@/components/common/CustomSelect';
 import { useToast } from '@/context/ToastContext';
+import { useTenant } from '@/context/TenantContext';
 import { formatDate } from '@/lib/utils';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
@@ -14,21 +24,28 @@ import {
   createTax,
   updateTax,
   activateTax,
+  deleteTax,
 } from '@/store/slices/taxSlice';
+import { fetchBranches } from '@/store/slices/branchSlice';
 
 export const AdminTaxPage: React.FC = () => {
   const dispatch = useAppDispatch();
+  const { tenant } = useTenant();
   const { items: taxConfigs, activeTax, isLoading, isSaving } = useAppSelector((state) => state.taxes);
+  const { items: branches } = useAppSelector((state) => state.branches);
 
   // Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTax, setEditingTax] = useState<TaxConfigItem | null>(null);
   const [name, setName] = useState('');
-  const [percentage, setPercentage] = useState(12.5);
+  const [percentage, setPercentage] = useState(5.0);
   const [description, setDescription] = useState('');
-  const [isActive, setIsActive] = useState(true);
+  const [branchId, setBranchId] = useState<string>('');
+  const [replaceExisting, setReplaceExisting] = useState(true);
   const [taxToActivate, setTaxToActivate] = useState<TaxConfigItem | null>(null);
   const [isActivating, setIsActivating] = useState(false);
+  const [taxToDeactivate, setTaxToDeactivate] = useState<TaxConfigItem | null>(null);
+  const [isDeactivating, setIsDeactivating] = useState(false);
 
   const { success, error: toastError } = useToast();
 
@@ -38,18 +55,20 @@ export const AdminTaxPage: React.FC = () => {
       .catch((e: any) => {
         toastError('Failed to load tax configurations', typeof e === 'string' ? e : e?.message || 'Error');
       });
+    dispatch(fetchBranches({ limit: 100 })).catch(() => {});
   };
 
   useEffect(() => {
     loadTaxData();
-  }, [dispatch]);
+  }, [dispatch, tenant?.tenant_id]);
 
   const openCreateModal = () => {
     setEditingTax(null);
     setName('GST - CGST (2.5%) & SGST (2.5%)');
     setPercentage(5.0);
     setDescription('Standard Goods and Services Tax (GST) applicable to restaurant dining.');
-    setIsActive(true);
+    setBranchId('');
+    setReplaceExisting(true);
     setModalOpen(true);
   };
 
@@ -58,8 +77,19 @@ export const AdminTaxPage: React.FC = () => {
     setName(tax.name);
     setPercentage(tax.tax_percentage);
     setDescription(tax.description || '');
-    setIsActive(tax.is_active);
+    setBranchId(tax.branch_id || '');
     setModalOpen(true);
+  };
+
+  const getScopeLabel = (tax: TaxConfigItem): string => {
+    if (tax.branch_id) {
+      const b = branches.find((item) => item.branch_id === tax.branch_id);
+      return b ? `Branch: ${b.branch_name}` : `Branch: ${tax.branch_id}`;
+    }
+    if (tax.tenant_id) {
+      return 'Tenant-Wide (All Branches)';
+    }
+    return 'Global Default';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -73,7 +103,6 @@ export const AdminTaxPage: React.FC = () => {
               name,
               tax_percentage: Number(percentage),
               description,
-              is_active: isActive,
             },
           })
         ).unwrap();
@@ -84,10 +113,12 @@ export const AdminTaxPage: React.FC = () => {
             name,
             tax_percentage: Number(percentage),
             description,
-            is_active: isActive,
+            tenant_id: tenant?.tenant_id || undefined,
+            branch_id: branchId || undefined,
+            replace_existing: replaceExisting,
           })
         ).unwrap();
-        success('Tax Configuration Created', `${name} (${percentage}%) registered.`);
+        success('Tax Configuration Created', `${name} (${percentage}%) is now active in MongoDB.`);
       }
       setModalOpen(false);
     } catch (e: any) {
@@ -112,6 +143,20 @@ export const AdminTaxPage: React.FC = () => {
     }
   };
 
+  const handleConfirmDeactivate = async () => {
+    if (!taxToDeactivate) return;
+    setIsDeactivating(true);
+    try {
+      await dispatch(deleteTax(taxToDeactivate.id)).unwrap();
+      success('Tax Rule Deactivated', `${taxToDeactivate.name} has been archived.`);
+      setTaxToDeactivate(null);
+    } catch (e: any) {
+      toastError('Deactivation Failed', typeof e === 'string' ? e : e?.message || 'Deactivation failed');
+    } finally {
+      setIsDeactivating(false);
+    }
+  };
+
     return (
       <div className="space-y-8">
         <AdminTopbar
@@ -127,19 +172,37 @@ export const AdminTaxPage: React.FC = () => {
 
         <div className="px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
           {/* Active Tax Rule Feature Banner */}
-          <div className="p-8 rounded-2xl bg-surface border border-primary/50 shadow-luxury relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div
+            className={`p-8 rounded-2xl bg-surface shadow-luxury relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-6 border ${
+              !isLoading && !activeTax ? 'border-warning/60' : 'border-primary/50'
+            }`}
+          >
             <div className="space-y-2">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-success inline-block animate-ping" />
+                {activeTax ? (
+                  <span className="w-2.5 h-2.5 rounded-full bg-success inline-block animate-ping" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-warning" />
+                )}
                 <span className="text-xs uppercase tracking-widest text-primary font-semibold">
-                  Live Authoritative Backend Tax Rate
+                  {activeTax
+                    ? 'Live Authoritative Backend Tax Rate'
+                    : isLoading
+                    ? 'Checking Backend Tax Rules...'
+                    : 'No Active Tax Configuration Found'}
                 </span>
               </div>
               <h2 className="font-serif text-3xl font-normal text-foreground">
-                {activeTax ? activeTax.name : 'Fine Dining Hospitality VAT'}
+                {activeTax
+                  ? activeTax.name
+                  : isLoading
+                  ? 'Loading...'
+                  : 'Tax Rate Not Configured'}
               </h2>
               <p className="text-xs text-muted max-w-xl">
-                {activeTax?.description || 'Applied automatically to all dining orders, branch bills, and wine cellar items.'}
+                {activeTax
+                  ? activeTax.description || `Active scope: ${getScopeLabel(activeTax)}`
+                  : 'Please create an active tax configuration (e.g. 5% GST) before generating bills for your restaurant orders.'}
               </p>
             </div>
 
@@ -147,14 +210,21 @@ export const AdminTaxPage: React.FC = () => {
               <div className="text-right">
                 <span className="text-xs text-muted block">Effective Tax Percentage</span>
                 <span className="font-mono text-4xl sm:text-5xl font-bold text-primary">
-                  {isLoading ? '—' : `${activeTax?.tax_percentage ?? 12.5}%`}
+                  {isLoading ? '—' : activeTax ? `${activeTax.tax_percentage}%` : 'Unset'}
                 </span>
               </div>
-              {activeTax && (
+              {activeTax ? (
                 <Button variant="outline" size="sm" onClick={() => openEditModal(activeTax)}>
                   <Edit3 className="w-4 h-4 mr-1" />
                   <span>Adjust</span>
                 </Button>
+              ) : (
+                !isLoading && (
+                  <Button variant="primary" size="sm" onClick={openCreateModal}>
+                    <Plus className="w-4 h-4 mr-1" />
+                    <span>Configure Tax</span>
+                  </Button>
+                )
               )}
             </div>
           </div>
@@ -167,7 +237,7 @@ export const AdminTaxPage: React.FC = () => {
                 Dynamic Statutory Compliance (Backend-Managed)
               </p>
               <p className="text-[11px] leading-relaxed">
-                Tax percentages are strictly fetched dynamically from the MongoDB Tax Configuration collection. The system never hardcodes tax rates on the frontend or backend order calculators.
+                Tax percentages are stored in and fetched directly from MongoDB. Billing calculation automatically resolves branch overrides first, then tenant-wide rules, then global defaults.
               </p>
             </div>
           </div>
@@ -187,6 +257,7 @@ export const AdminTaxPage: React.FC = () => {
                   <thead>
                     <tr className="border-b border-border/80 bg-surface-secondary/60 text-[11px] uppercase tracking-wider text-muted">
                       <th className="px-3.5 py-3 font-medium whitespace-nowrap">Configuration Name</th>
+                      <th className="px-3.5 py-3 font-medium whitespace-nowrap">Scope</th>
                       <th className="px-3.5 py-3 font-medium whitespace-nowrap">Rate (%)</th>
                       <th className="px-3.5 py-3 font-medium whitespace-nowrap">Description</th>
                       <th className="px-3.5 py-3 font-medium whitespace-nowrap">Status</th>
@@ -197,8 +268,14 @@ export const AdminTaxPage: React.FC = () => {
                   <tbody className="divide-y divide-border/40">
                     {isLoading ? (
                       <tr>
-                        <td colSpan={6} className="px-4 py-12 text-center text-muted text-xs">
+                        <td colSpan={7} className="px-4 py-12 text-center text-muted text-xs">
                           Loading tax configurations...
+                        </td>
+                      </tr>
+                    ) : taxConfigs.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-12 text-center text-muted text-xs">
+                          No tax configurations stored in MongoDB yet. Click "Create Tax Configuration" above to add an active rate.
                         </td>
                       </tr>
                     ) : (
@@ -206,6 +283,9 @@ export const AdminTaxPage: React.FC = () => {
                         <tr key={tax.id} className="hover:bg-surface-secondary/40 transition-colors">
                           <td className="px-3.5 py-2.5 font-medium text-foreground text-xs whitespace-nowrap">
                             {tax.name}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-xs text-muted whitespace-nowrap">
+                            {getScopeLabel(tax)}
                           </td>
                           <td className="px-3.5 py-2.5 font-mono text-xs font-bold text-primary whitespace-nowrap">
                             {tax.tax_percentage}%
@@ -230,15 +310,28 @@ export const AdminTaxPage: React.FC = () => {
                           </td>
                           <td className="px-3.5 py-2.5 text-right whitespace-nowrap pr-4">
                             <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="px-2 py-1 text-[11px] h-7"
-                                onClick={() => openEditModal(tax)}
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                                <span>Edit</span>
-                              </Button>
+                              {tax.is_active && (
+                                <>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="px-2 py-1 text-[11px] h-7"
+                                    onClick={() => openEditModal(tax)}
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>Edit</span>
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="px-2 py-1 text-[11px] h-7 text-danger/80 hover:text-danger"
+                                    onClick={() => setTaxToDeactivate(tax)}
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>Deactivate</span>
+                                  </Button>
+                                </>
+                              )}
                               {!tax.is_active && (
                                 <Button
                                   variant="gold-outline"
@@ -282,18 +375,40 @@ export const AdminTaxPage: React.FC = () => {
               label="Tax Percentage (%)"
               type="number"
               step="0.01"
+              min="0"
+              max="100"
               value={percentage}
               onChange={(e) => setPercentage(Number(e.target.value))}
               placeholder="5.0"
               required
             />
 
+            {!editingTax && (
+              <div className="space-y-1.5">
+                <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                  Tax Scope (Tenant-Wide or Specific Branch)
+                </label>
+                <CustomSelect
+                  value={branchId}
+                  onChange={(val) => setBranchId(val)}
+                  placeholder="Tenant-Wide (All Branches)"
+                  options={[
+                    { value: '', label: 'Tenant-Wide (All Branches)' },
+                    ...branches.map((b) => ({
+                      value: b.branch_id,
+                      label: `Branch: ${b.branch_name}${b.city ? ` (${b.city})` : ''}`,
+                    })),
+                  ]}
+                />
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label className="block text-xs uppercase tracking-wider font-medium text-muted">
                 Regulatory Description
               </label>
               <textarea
-                className="w-full bg-surface-secondary text-foreground text-sm rounded-lg p-3 border border-border focus:border-primary focus:outline-none"
+                className="w-full bg-surface-secondary text-foreground text-sm rounded-xl p-3 border border-border focus:border-primary focus:outline-none"
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -301,22 +416,24 @@ export const AdminTaxPage: React.FC = () => {
               />
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer pt-2">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={(e) => setIsActive(e.target.checked)}
-                className="rounded border-border text-primary"
-              />
-              <span>Set as currently active authoritative tax rule</span>
-            </label>
+            {!editingTax && (
+              <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={replaceExisting}
+                  onChange={(e) => setReplaceExisting(e.target.checked)}
+                  className="rounded border-border text-primary"
+                />
+                <span>Replace any currently active rule in the selected scope</span>
+              </label>
+            )}
 
             <div className="pt-4 border-t border-border flex justify-end gap-3">
               <Button type="button" variant="ghost" onClick={() => setModalOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" variant="primary" isLoading={isSaving}>
-                {editingTax ? 'Save Changes' : 'Create Rule'}
+                {editingTax ? 'Save Changes' : 'Create Active Rule'}
               </Button>
             </div>
           </form>
@@ -328,10 +445,22 @@ export const AdminTaxPage: React.FC = () => {
           onClose={() => setTaxToActivate(null)}
           onConfirm={handleConfirmActivate}
           title="Activate Tax Configuration"
-          description={`Are you sure you want to activate "${taxToActivate?.name}" (${taxToActivate?.tax_percentage}%) as the authoritative statutory rate? This will replace the currently active rate for all future orders and bills.`}
+          description={`Are you sure you want to activate "${taxToActivate?.name}" (${taxToActivate?.tax_percentage}%) for ${taxToActivate ? getScopeLabel(taxToActivate) : 'this scope'}? Any existing active rule in the same scope will be archived.`}
           confirmText="Confirm & Activate"
           variant="primary"
           isLoading={isActivating}
+        />
+
+        {/* Tax Deactivation Confirmation */}
+        <ConfirmDialog
+          isOpen={!!taxToDeactivate}
+          onClose={() => setTaxToDeactivate(null)}
+          onConfirm={handleConfirmDeactivate}
+          title="Deactivate Tax Configuration"
+          description={`Are you sure you want to deactivate "${taxToDeactivate?.name}" (${taxToDeactivate?.tax_percentage}%)? New bills in this scope will fall back to tenant/global rules or require a new active tax rule.`}
+          confirmText="Confirm Deactivation"
+          variant="danger"
+          isLoading={isDeactivating}
         />
       </div>
     );
