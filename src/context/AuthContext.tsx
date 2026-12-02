@@ -167,16 +167,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         authUser.roles = normalizeRoles(authUser.roles, roleType);
 
-        // Validate permissions for the requested portal
-        if (roleType === 'admin') {
-          if (!isTenantAdmin(authUser.roles)) {
-            // Add owner role as fallback for authenticated business users
-            authUser.roles = ['OWNER', 'TENANT_ADMIN', ...authUser.roles];
-          }
-        } else if (roleType === 'customer') {
-          if (!isCustomerAuthorized(authUser.roles)) {
-            authUser.roles = ['CUSTOMER', ...authUser.roles];
-          }
+        // Strictly validate permissions for the requested portal (fail-closed)
+        if (roleType === 'admin' && !isTenantAdmin(authUser.roles)) {
+          TokenStorage.clearAll();
+          throw new Error(
+            'Access Denied: Your account does not have Staff, Manager, or Owner permissions for the Admin Portal.'
+          );
+        }
+        if (roleType === 'customer' && !isCustomerAuthorized(authUser.roles)) {
+          TokenStorage.clearAll();
+          throw new Error(
+            'Access Denied: Please sign in with a Customer account to access the Dining Portal.'
+          );
         }
 
         TokenStorage.setUser(authUser);

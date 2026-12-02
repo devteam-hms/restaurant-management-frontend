@@ -32,7 +32,50 @@ const DEFAULT_FALLBACK_IMAGES = [
   'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=800&q=80',
 ];
 
-const RADIUS_OPTIONS = [2, 3, 5, 10, 20];
+const RADIUS_OPTIONS = [2, 3, 5, 10];
+const SAVED_LOCATION_KEY = 'rms_last_customer_location';
+
+function saveUserLocation(latitude: number, longitude: number, label: string, mode: 'gps' | 'manual') {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(
+        SAVED_LOCATION_KEY,
+        JSON.stringify({ latitude, longitude, label, mode })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readSavedUserLocation(): {
+  latitude: number;
+  longitude: number;
+  label: string;
+  mode: 'gps' | 'manual';
+} | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(SAVED_LOCATION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (
+        typeof parsed?.latitude === 'number' &&
+        typeof parsed?.longitude === 'number'
+      ) {
+        return {
+          latitude: parsed.latitude,
+          longitude: parsed.longitude,
+          label: parsed.label || '',
+          mode: parsed.mode === 'gps' ? 'gps' : 'manual',
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 export const NearbyRestaurantsSection: React.FC = () => {
   const navigate = useNavigate();
@@ -96,6 +139,7 @@ export const NearbyRestaurantsSection: React.FC = () => {
     }
 
     setSelectedLabel(label);
+    saveUserLocation(pos.latitude, pos.longitude, label, 'gps');
     searchByCoordinates(pos.latitude, pos.longitude, radiusKm, label);
   };
 
@@ -109,6 +153,7 @@ export const NearbyRestaurantsSection: React.FC = () => {
     setSelectedCoords({ latitude: item.latitude, longitude: item.longitude });
     setSelectedMode('manual');
     setSelectedLabel(label);
+    saveUserLocation(item.latitude, item.longitude, label, 'manual');
     searchByCoordinates(item.latitude, item.longitude, radiusKm, label);
   };
 
@@ -128,6 +173,7 @@ export const NearbyRestaurantsSection: React.FC = () => {
     }
 
     setSelectedLabel(label);
+    saveUserLocation(lat, lon, label, 'manual');
     searchByCoordinates(lat, lon, radiusKm, label);
   };
 
@@ -151,15 +197,55 @@ export const NearbyRestaurantsSection: React.FC = () => {
     } else if (query.trim()) {
       searchByPlace(query.trim(), nextRadius);
     } else {
-      searchByCoordinates(22.5726, 88.3639, nextRadius, 'Kolkata');
+      searchByCoordinates(22.5726, 88.3639, nextRadius, 'Nearby Area');
     }
   };
 
   useEffect(() => {
-    setQuery('Salt Lake, Kolkata');
-    setSelectedLabel('Salt Lake, Kolkata');
-    searchByPlace('Salt Lake, Kolkata', 3);
-    // Initial mount default search only
+    let active = true;
+
+    async function initializeLocation() {
+      // 1. Auto-detect GPS if browser permission was already granted
+      if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+        try {
+          const perm = await navigator.permissions.query({
+            name: 'geolocation' as PermissionName,
+          });
+          if (!active) return;
+          if (perm.state === 'granted') {
+            await handleUseMyLocation();
+            return;
+          }
+        } catch {
+          // Permissions API unavailable; fall through
+        }
+      }
+
+      // 2. Restore user's previously confirmed GPS or searched location
+      const saved = readSavedUserLocation();
+      if (saved && active) {
+        setSelectedCoords({ latitude: saved.latitude, longitude: saved.longitude });
+        setSelectedMode(saved.mode);
+        setSelectedLabel(saved.label);
+        if (saved.label) {
+          setQuery(saved.label);
+        }
+        searchByCoordinates(saved.latitude, saved.longitude, 3, saved.label);
+        return;
+      }
+
+      // 3. Otherwise perform an initial search without hardcoding a neighborhood in the input box
+      if (active) {
+        searchByCoordinates(22.5726, 88.3639, 3, 'Current Area');
+      }
+    }
+
+    initializeLocation();
+
+    return () => {
+      active = false;
+    };
+    // Initial mount location discovery only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

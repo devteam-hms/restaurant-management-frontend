@@ -13,7 +13,6 @@ import {
   LogOut,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
@@ -112,21 +111,6 @@ export const AdminSidebar: React.FC = () => {
           </NavLink>
         ))}
       </nav>
-
-      {/* Switch to Dining Portal shortcut */}
-      <div className="px-3 pb-3 shrink-0">
-        <button
-          onClick={() => navigate('/customer')}
-          className={cn(
-            'w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-muted hover:text-primary hover:bg-surface-secondary border border-border/40 transition-colors',
-            collapsed && 'justify-center px-0'
-          )}
-          title={collapsed ? 'Customer Portal' : undefined}
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          {!collapsed && <span>Customer Portal</span>}
-        </button>
-      </div>
 
       {/* User profile & Logout footer */}
                   <div className="p-3 border-t border-border/80 bg-surface-secondary/40 shrink-0 relative z-20">

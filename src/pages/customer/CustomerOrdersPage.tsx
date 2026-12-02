@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingBag, Eye, XCircle, Search, Filter } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ShoppingBag, Eye, XCircle } from 'lucide-react';
 import { orderService } from '@/services/order.service';
 import { branchService } from '@/services/branch.service';
+import { billService } from '@/services/bill.service';
 import { OrderItemResponseModel } from '@/types/order';
+import { BillItem } from '@/types/bill';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
@@ -11,8 +14,11 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 
 export const CustomerOrdersPage: React.FC = () => {
   const [orders, setOrders] = useState<OrderItemResponseModel[]>([]);
+  const [billsByOrderId, setBillsByOrderId] = useState<Record<string, BillItem>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<OrderItemResponseModel | null>(null);
+  const [selectedOrderBill, setSelectedOrderBill] = useState<BillItem | null>(null);
+  const [loadingOrderBill, setLoadingOrderBill] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [orderToCancel, setOrderToCancel] = useState<OrderItemResponseModel | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -24,9 +30,10 @@ export const CustomerOrdersPage: React.FC = () => {
   const loadOrders = async () => {
     setIsLoading(true);
     try {
-      const [res, branchesRes] = await Promise.all([
+      const [res, branchesRes, billsRes] = await Promise.all([
         orderService.getOrders({ page: 1, limit: 50 }),
         branchService.getBranches({ limit: 100 }).catch(() => ({ data: [] })),
+        billService.getBills({ limit: 100 }).catch(() => ({ data: [] })),
       ]);
 
       const branchMap = new Map<string, string>();
@@ -36,10 +43,23 @@ export const CustomerOrdersPage: React.FC = () => {
         }
       });
 
-      const enriched = (res.data || []).map((o) => ({
-        ...o,
-        branch_name: branchMap.get(o.branch_id) || o.branch_name || 'Dining Hall',
-      }));
+      const billMap: Record<string, BillItem> = {};
+      (billsRes.data || []).forEach((b) => {
+        if (b.order_id && b.bill_status !== 'CANCELLED') {
+          billMap[b.order_id] = b;
+        }
+      });
+      setBillsByOrderId(billMap);
+
+      const enriched = (res.data || []).map((o) => {
+        const linkedBill = billMap[o.id];
+        return {
+          ...o,
+          branch_name: branchMap.get(o.branch_id) || o.branch_name || 'Dining Hall',
+          tax_amount: linkedBill ? linkedBill.tax_amount : o.tax_amount,
+          subtotal: linkedBill ? linkedBill.subtotal : o.subtotal ?? o.total_amount,
+        };
+      });
 
       setOrders(enriched);
     } catch (e: any) {
@@ -52,6 +72,38 @@ export const CustomerOrdersPage: React.FC = () => {
   useEffect(() => {
     loadOrders();
   }, []);
+
+  useEffect(() => {
+    if (!selectedOrder) {
+      setSelectedOrderBill(null);
+      return;
+    }
+
+    const cached = billsByOrderId[selectedOrder.id] || null;
+    setSelectedOrderBill(cached);
+
+    let cancelled = false;
+    setLoadingOrderBill(true);
+    billService
+      .getBillByOrderId(selectedOrder.id)
+      .then((bill) => {
+        if (cancelled) return;
+        if (bill && bill.bill_status !== 'CANCELLED') {
+          setSelectedOrderBill(bill);
+          setBillsByOrderId((prev) => ({ ...prev, [selectedOrder.id]: bill }));
+        }
+      })
+      .catch(() => {
+        // No bill generated yet for this order
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOrderBill(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedOrder?.id]);
 
   const handleCancelOrder = async () => {
     if (!orderToCancel) return;
@@ -149,7 +201,14 @@ export const CustomerOrdersPage: React.FC = () => {
                       {order.items.map((i) => `${i.quantity}x ${i.menu_name}`).join(', ')}
                     </td>
                     <td className="px-3.5 py-2.5 font-mono text-xs font-semibold text-foreground whitespace-nowrap">
-                      {formatCurrency(order.total_amount)}
+                      {formatCurrency(
+                        billsByOrderId[order.id]?.final_amount ?? order.total_amount
+                      )}
+                      {billsByOrderId[order.id] && (
+                        <span className="block text-[10px] font-sans font-normal text-muted">
+                          incl. {billsByOrderId[order.id].tax_percentage}% GST
+                        </span>
+                      )}
                     </td>
                     <td className="px-3.5 py-2.5 whitespace-nowrap">
                       <OrderStatusBadge status={order.order_status} />
@@ -244,16 +303,54 @@ export const CustomerOrdersPage: React.FC = () => {
             <div className="p-4 rounded-xl bg-surface-secondary/70 border border-border space-y-2 text-xs">
               <div className="flex justify-between text-muted">
                 <span>Subtotal</span>
-                <span className="font-mono text-foreground">{formatCurrency(selectedOrder.subtotal || selectedOrder.total_amount)}</span>
+                <span className="font-mono text-foreground">
+                  {formatCurrency(selectedOrderBill?.subtotal ?? selectedOrder.subtotal ?? selectedOrder.total_amount)}
+                </span>
               </div>
+              {selectedOrderBill && selectedOrderBill.discount_amount > 0 && (
+                <div className="flex justify-between text-success">
+                  <span>
+                    Discount
+                    {Number(selectedOrderBill.loyalty_points_redeemed ?? 0) > 0
+                      ? ` (incl. ${selectedOrderBill.loyalty_points_redeemed} pts loyalty)`
+                      : ''}
+                  </span>
+                  <span className="font-mono font-medium">
+                    -{formatCurrency(selectedOrderBill.discount_amount)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-muted">
-                <span>GST (CGST + SGST)</span>
-                <span className="font-mono text-foreground">{formatCurrency(selectedOrder.tax_amount || 0)}</span>
+                <span>
+                  GST (CGST + SGST)
+                  {selectedOrderBill ? ` @ ${selectedOrderBill.tax_percentage}%` : ''}
+                </span>
+                <span className="font-mono text-foreground">
+                  {loadingOrderBill && !selectedOrderBill
+                    ? 'Loading...'
+                    : selectedOrderBill
+                    ? formatCurrency(selectedOrderBill.tax_amount)
+                    : 'Calculated on Bill'}
+                </span>
               </div>
               <div className="pt-2 border-t border-border flex justify-between font-semibold text-sm">
-                <span className="text-foreground">Total Paid</span>
-                <span className="font-mono text-primary">{formatCurrency(selectedOrder.total_amount)}</span>
+                <span className="text-foreground">
+                  {selectedOrderBill
+                    ? (selectedOrderBill.payment_status === 'PAID' ? 'Total Paid' : 'Total Payable')
+                    : 'Order Total (Pre-Tax)'}
+                </span>
+                <span className="font-mono text-primary">
+                  {formatCurrency(selectedOrderBill?.final_amount ?? selectedOrder.total_amount)}
+                </span>
               </div>
+              {selectedOrderBill && (
+                <div className="pt-1 flex items-center justify-between text-[11px] text-muted">
+                  <span>Bill Ref: <span className="font-mono text-foreground">{selectedOrderBill.bill_number}</span></span>
+                  <Link to="/customer/bills" className="text-primary hover:underline font-medium">
+                    View Invoice →
+                  </Link>
+                </div>
+              )}
             </div>
 
             {selectedOrder.special_instructions && (
