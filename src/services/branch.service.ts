@@ -188,6 +188,51 @@ export const branchService = {
   },
 
   /**
+   * Retrieve public active branches for a restaurant (customer discovery)
+   * GET /restaurants/public/{restaurant_id}/branches
+   */
+  async getPublicBranches(
+    restaurantId: string,
+    params?: { page?: number; limit?: number }
+  ): Promise<PaginatedResponse<BranchItem>> {
+    try {
+      const response = await apiClient.get<PaginatedResponse<BranchItem>>(
+        `/restaurants/public/${encodeURIComponent(restaurantId)}/branches`,
+        {
+          params: {
+            page: params?.page ?? 1,
+            limit: params?.limit ?? 50,
+          },
+        }
+      );
+      const data = response.data.data || [];
+      const totalCount =
+        (response.data as any).pagination?.total_records ??
+        response.data.total ??
+        data.length;
+      return {
+        ...response.data,
+        data,
+        total: totalCount,
+      };
+    } catch (err: any) {
+      const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
+      const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
+      if (isNetworkErr && enableMock) {
+        const filtered = branchesCache.filter((b) => b.restaurant_id === restaurantId);
+        return {
+          data: filtered,
+          total: filtered.length,
+          page: params?.page ?? 1,
+          limit: params?.limit ?? 50,
+          total_pages: Math.ceil(filtered.length / (params?.limit ?? 50)) || 1,
+        };
+      }
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
    * On-demand fetch of branch phone from backend by calling PUT /branches/{branch_id}
    * with empty body (preserves all MongoDB fields and returns full BranchResponse with phone).
    */

@@ -17,7 +17,7 @@ export const RestaurantsExplorePage: React.FC = () => {
   useEffect(() => {
     const fetchAll = async () => {
       try {
-        const res = await restaurantService.getRestaurants({ page: 1, limit: 20 });
+        const res = await restaurantService.getPublicRestaurants({ page: 1, limit: 50 });
         setRestaurants(res.data);
       } catch (e) {
         console.error('Failed to load restaurants', e);

@@ -129,35 +129,49 @@ export const AdminSidebar: React.FC = () => {
       </div>
 
       {/* User profile & Logout footer */}
-      <div className="p-3 border-t border-border/80 bg-surface-secondary/40 shrink-0">
-        <div className={cn('flex items-center gap-3', collapsed && 'justify-center flex-col')}>
-          <div className="w-8 h-8 rounded-full bg-primary/20 text-primary border border-primary/40 flex items-center justify-center font-bold text-xs shrink-0">
-            {(user?.name || user?.email || 'A')[0].toUpperCase()}
-          </div>
-          {!collapsed && (
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-foreground truncate leading-tight">
-                {user?.name || user?.email?.split('@')[0]}
-              </p>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-success inline-block shrink-0" />
-                <p className="text-[10px] text-muted uppercase tracking-wider truncate">
-                  {user?.roles?.[0] || 'OWNER'} {tenant?.tenant_id ? `• ${tenant.tenant_id}` : (user?.tenant_id ? `• ${user.tenant_id}` : '')}
-                </p>
+                  <div className="p-3 border-t border-border/80 bg-surface-secondary/40 shrink-0 relative z-20">
+                    <div className={cn('flex items-center gap-2.5', collapsed && 'justify-center flex-col')}>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/admin/settings')}
+                        title="Account & Organization Settings"
+                        className={cn(
+                          'flex items-center gap-3 min-w-0 text-left rounded-xl p-1 -m-1 hover:bg-surface-secondary transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary/40',
+                          !collapsed && 'flex-1 overflow-hidden'
+                        )}
+                      >
+                        <div className="w-8 h-8 rounded-full bg-primary/20 text-primary border border-primary/40 flex items-center justify-center font-bold text-xs shrink-0">
+                          {(user?.name || user?.email || 'A')[0].toUpperCase()}
+                        </div>
+                        {!collapsed && (
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-semibold text-foreground truncate leading-tight">
+                              {user?.name || user?.email?.split('@')[0]}
+                            </p>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-success inline-block shrink-0" />
+                              <p className="text-[10px] text-muted uppercase tracking-wider truncate">
+                                {user?.roles?.[0] || 'OWNER'} {tenant?.tenant_id ? `• ${tenant.tenant_id}` : (user?.tenant_id ? `• ${user.tenant_id}` : '')}
+                              </p>
+                            </div>
+                          </div>
+            )}
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <ThemeToggle size="sm" className="shrink-0 cursor-pointer" />
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="p-1.5 text-muted hover:text-danger rounded-md hover:bg-surface transition-colors shrink-0 cursor-pointer"
+                        title="Log Out"
+                        aria-label="Log Out"
+                      >
+                        <LogOut className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
               </div>
-            </div>
-          )}
-          <ThemeToggle size="sm" />
-          <button
-            onClick={handleLogout}
-            className="p-1.5 text-muted hover:text-danger rounded-md hover:bg-surface transition-colors"
-            title="Log Out"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-    </aside>
-  );
+            </aside>
+          );
 };
 

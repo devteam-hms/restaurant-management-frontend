@@ -706,11 +706,10 @@ export const AdminUsersPage: React.FC = () => {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className={`h-7 px-2 text-xs ${
-                                  item.account_status === 'ACTIVE'
-                                    ? 'text-danger/80 hover:text-danger'
-                                    : 'text-success/80 hover:text-success'
-                                }`}
+                                className={`h-7 px-2 text-xs ${item.account_status === 'ACTIVE'
+                                  ? 'text-danger/80 hover:text-danger'
+                                  : 'text-success/80 hover:text-success'
+                                  }`}
                                 title={item.account_status === 'ACTIVE' ? 'Deactivate Account' : 'Activate Account'}
                                 disabled={togglingUserId === item.user_id}
                                 onClick={() => handleToggleUserStatus(item)}
@@ -991,11 +990,10 @@ export const AdminUsersPage: React.FC = () => {
                   key={r}
                   type="button"
                   onClick={() => setInviteRole(r)}
-                  className={`p-2.5 rounded-xl border text-xs font-medium transition-all text-center ${
-                    inviteRole === r
-                      ? 'border-primary bg-primary/10 text-primary shadow-sm'
-                      : 'border-border bg-surface-secondary text-muted hover:text-foreground'
-                  }`}
+                  className={`p-2.5 rounded-xl border text-xs font-medium transition-all text-center ${inviteRole === r
+                    ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                    : 'border-border bg-surface-secondary text-muted hover:text-foreground'
+                    }`}
                 >
                   {r === 'MANAGER' && 'Manager'}
                   {r === 'STAFF' && 'Staff'}

@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Camera, Trash2, Award, User, Check, Save, Upload, ShieldCheck, Calendar, Hash, X } from 'lucide-react';
+import { Camera, Trash2, Award, User, Check, Save, Upload, ShieldCheck, Calendar, Hash, X, ArrowUpRight, ArrowDownLeft, RotateCcw } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { resolveAvatarUrl } from '@/services/customer.service';
+import { loyaltyService } from '@/services/loyalty.service';
 import { CustomerProfile } from '@/types/customer';
+import { CustomerLoyaltySummary } from '@/types/loyalty';
 import { Input } from '@/components/common/Input';
 import { Button } from '@/components/common/Button';
 import { useToast } from '@/context/ToastContext';
@@ -28,6 +30,8 @@ export const CustomerProfilePage: React.FC = () => {
   const [customUrlInput, setCustomUrlInput] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
   const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+  const [loyaltySummary, setLoyaltySummary] = useState<CustomerLoyaltySummary | null>(null);
+  const [loadingLoyalty, setLoadingLoyalty] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { success, error: toastError } = useToast();
@@ -57,7 +61,19 @@ export const CustomerProfilePage: React.FC = () => {
         console.error('Failed to load profile', e);
       }
     };
+    const fetchLoyalty = async () => {
+      setLoadingLoyalty(true);
+      try {
+        const loy = await loyaltyService.getMyLoyaltySummary();
+        setLoyaltySummary(loy);
+      } catch (e: any) {
+        console.error('Failed to load loyalty summary', e);
+      } finally {
+        setLoadingLoyalty(false);
+      }
+    };
     fetchProfile();
+    fetchLoyalty();
   }, [user, dispatch]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -314,6 +330,128 @@ export const CustomerProfilePage: React.FC = () => {
         </div>
       </div>
 
+      {/* Loyalty Rewards & Transaction Ledger Section */}
+      <div className="rounded-2xl border border-border bg-surface p-6 sm:p-8 shadow-luxury space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/70">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+              <Award className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-serif text-2xl font-normal text-foreground">
+                Loyalty Points & Rewards Ledger
+              </h3>
+              <p className="text-xs text-muted">
+                {loyaltySummary?.policy
+                  ? `Redemption rate: 1 point = ₹${loyaltySummary.policy.point_value_inr} • Min ${loyaltySummary.policy.min_redemption_points} pts per bill`
+                  : 'Verified registration rewards and dining bill point transactions'}
+              </p>
+            </div>
+          </div>
+          {loyaltySummary && loyaltySummary.reserved_points > 0 && (
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-warning/10 border border-warning/30 text-warning text-xs font-medium self-start sm:self-auto">
+              {loyaltySummary.reserved_points} pts held on pending bill
+            </span>
+          )}
+        </div>
+
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="p-4 rounded-xl bg-surface-secondary border border-primary/30 space-y-1">
+            <span className="text-[11px] uppercase tracking-wider text-muted font-medium">
+              Current Loyalty Balance
+            </span>
+            <div className="font-serif text-3xl text-primary font-medium">
+              {loadingLoyalty ? '—' : loyaltySummary?.available_balance ?? 0}{' '}
+              <span className="text-sm font-sans text-muted font-normal">pts</span>
+            </div>
+          </div>
+          <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-1">
+            <span className="text-[11px] uppercase tracking-wider text-muted font-medium">
+              Total Points Earned
+            </span>
+            <div className="font-serif text-3xl text-success font-medium">
+              {loadingLoyalty ? '—' : loyaltySummary?.total_earned ?? 0}{' '}
+              <span className="text-sm font-sans text-muted font-normal">pts</span>
+            </div>
+          </div>
+          <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-1">
+            <span className="text-[11px] uppercase tracking-wider text-muted font-medium">
+              Total Points Redeemed
+            </span>
+            <div className="font-serif text-3xl text-foreground font-medium">
+              {loadingLoyalty ? '—' : loyaltySummary?.total_redeemed ?? 0}{' '}
+              <span className="text-sm font-sans text-muted font-normal">pts</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Recent Loyalty Transactions */}
+        <div className="space-y-3">
+          <h4 className="text-xs uppercase tracking-wider text-muted font-medium">
+            Recent Loyalty Transactions
+          </h4>
+          {loadingLoyalty ? (
+            <div className="py-6 text-center text-xs text-muted">Loading loyalty ledger...</div>
+          ) : !loyaltySummary || loyaltySummary.recent_transactions.length === 0 ? (
+            <div className="p-6 rounded-xl border border-dashed border-border bg-surface-secondary/40 text-center text-xs text-muted">
+              No loyalty transactions recorded yet. Register via any branch digital QR menu to receive 100 welcome points.
+            </div>
+          ) : (
+            <div className="divide-y divide-border/50 rounded-xl border border-border bg-surface-secondary/40 overflow-hidden">
+              {loyaltySummary.recent_transactions.map((tx) => {
+                const isCredit = tx.transaction_type === 'EARN' || tx.transaction_type === 'REVERSAL';
+                return (
+                  <div
+                    key={tx.id}
+                    className="p-3.5 sm:px-4 flex items-center justify-between gap-3 text-xs hover:bg-surface-secondary/70 transition-colors"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span
+                        className={`p-1.5 rounded-lg border shrink-0 mt-0.5 ${tx.transaction_type === 'EARN'
+                            ? 'bg-success/10 border-success/30 text-success'
+                            : tx.transaction_type === 'REVERSAL'
+                              ? 'bg-primary/10 border-primary/30 text-primary'
+                              : 'bg-danger/10 border-danger/30 text-danger'
+                          }`}
+                      >
+                        {tx.transaction_type === 'EARN' ? (
+                          <ArrowDownLeft className="w-3.5 h-3.5" />
+                        ) : tx.transaction_type === 'REVERSAL' ? (
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        ) : (
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-medium text-foreground truncate">{tx.description}</p>
+                        <p className="text-[11px] text-muted mt-0.5">
+                          {formatDate(tx.created_at)} • {tx.reference_type}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span
+                        className={`font-mono font-semibold text-sm ${isCredit ? 'text-success' : 'text-danger'
+                          }`}
+                      >
+                        {isCredit ? '+' : '-'}
+                        {tx.points} pts
+                      </span>
+                      {tx.discount_amount > 0 && (
+                        <p className="text-[10px] text-muted">
+                          Discount: ₹{tx.discount_amount}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Select Portrait Modal */}
       {avatarModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
@@ -353,11 +491,10 @@ export const CustomerProfilePage: React.FC = () => {
                     <div
                       key={i}
                       onClick={() => handleAvatarUpdate(url)}
-                      className={`relative rounded-xl overflow-hidden cursor-pointer border-2 transition-all hover:scale-105 h-24 ${
-                        isSelected
+                      className={`relative rounded-xl overflow-hidden cursor-pointer border-2 transition-all hover:scale-105 h-24 ${isSelected
                           ? 'border-primary ring-2 ring-primary/40'
                           : 'border-border/80 hover:border-primary/50'
-                      }`}
+                        }`}
                     >
                       <img
                         src={url}

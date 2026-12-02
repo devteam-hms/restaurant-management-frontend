@@ -3,6 +3,7 @@ import { AuthUser, LoginPayload } from '@/types/auth';
 import { TokenStorage } from '@/lib/token-storage';
 import { authService } from '@/services/auth.service';
 import { customerService } from '@/services/customer.service';
+import { loyaltyService } from '@/services/loyalty.service';
 import { isTenantAdmin, isCustomerAuthorized, normalizeRoles } from '@/lib/permissions';
 import { useToast } from './ToastContext';
 
@@ -54,6 +55,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const urlParams = new URLSearchParams(window.location.search);
         const incomingToken = urlParams.get('token') || urlParams.get('access_token');
         const incomingRefresh = urlParams.get('refresh_token');
+        const incomingBranch = urlParams.get('branch');
+        const welcomePoints = Number(urlParams.get('welcome_points') || 0);
 
         if (incomingToken) {
           TokenStorage.setAccessToken(incomingToken);
@@ -83,6 +86,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             TokenStorage.setUser(userObj);
           }
 
+          if (welcomePoints > 0) {
+            toastSuccess('Loyalty Welcome Bonus', `Welcome! You have received ${welcomePoints} loyalty points.`);
+          } else if (incomingBranch) {
+            loyaltyService
+              .claimRegistrationReward({ branch_code: incomingBranch })
+              .then((rewardRes) => {
+                if (rewardRes.awarded) {
+                  toastSuccess(
+                    'Loyalty Welcome Bonus',
+                    rewardRes.message || 'Welcome! You have received 100 loyalty points.'
+                  );
+                }
+              })
+              .catch(() => {});
+          }
+
           // Clean URL query parameters
           window.history.replaceState({}, document.title, window.location.pathname);
         }
@@ -91,8 +110,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const storedUser = TokenStorage.getUser();
       const token = TokenStorage.getAccessToken();
       const storedRoleType = TokenStorage.getSelectedRoleType();
+      const mockFallbackEnabled = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
 
-      if (token && storedUser) {
+      if (token && token.startsWith('mock_jwt_') && !mockFallbackEnabled) {
+        // Purge stale offline demo session so real backend auth & data load cleanly
+        TokenStorage.clearAll();
+      } else if (token && storedUser) {
         const sanitized: AuthUser = {
           ...storedUser,
           roles: normalizeRoles(storedUser.roles, storedRoleType || undefined),
