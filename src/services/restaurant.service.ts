@@ -5,6 +5,10 @@ import {
   RestaurantItem,
   RestaurantResponse,
   UpdateRestaurantPayload,
+  NearbyRestaurantItem,
+  NearbyRestaurantsResponse,
+  SearchNearbyParams,
+  GroupedNearbyRestaurant,
 } from '@/types/restaurant';
 import { INITIAL_RESTAURANTS } from './mockData';
 
@@ -292,4 +296,152 @@ export const restaurantService = {
       throw new Error(extractErrorMessage(err));
     }
   },
+
+  /**
+   * Discover nearby restaurants by place name or GPS coordinates
+   * GET /restaurants/nearby
+   */
+  async getNearbyRestaurants(
+    params: SearchNearbyParams
+  ): Promise<NearbyRestaurantsResponse> {
+    try {
+      const queryParams: Record<string, any> = {
+        radius_km: params.radius_km ?? 3.0,
+      };
+
+      if (params.place_name) {
+        queryParams.place_name = params.place_name.trim();
+        queryParams.location = params.place_name.trim();
+      } else if (params.location) {
+        queryParams.place_name = params.location.trim();
+        queryParams.location = params.location.trim();
+      }
+
+      if (params.latitude !== undefined && params.longitude !== undefined) {
+        queryParams.latitude = params.latitude;
+        queryParams.longitude = params.longitude;
+      }
+
+      if (params.page) queryParams.page = params.page;
+      if (params.page_size) queryParams.page_size = params.page_size;
+
+      const response = await apiClient.get<NearbyRestaurantsResponse>(
+        '/restaurants/nearby',
+        { params: queryParams }
+      );
+
+      const storedMeta = getStoredRestaurantMetadata();
+      const hydratedItems = (response.data.restaurants || []).map((item, idx) => {
+        const meta = storedMeta[item.restaurant_id] || {};
+        return {
+          ...item,
+          image: item.image || meta.image || DEFAULT_IMAGES[idx % DEFAULT_IMAGES.length],
+        };
+      });
+
+      return {
+        ...response.data,
+        restaurants: hydratedItems,
+      };
+    } catch (err: any) {
+      const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
+      const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
+      if (isNetworkErr && enableMock) {
+        const storedMeta = getStoredRestaurantMetadata();
+        const mockNearby: NearbyRestaurantItem[] = restaurantsCache.map((r, idx) => {
+          const meta = storedMeta[r.restaurant_id] || {};
+          return {
+            restaurant_id: r.restaurant_id,
+            restaurant_name: r.restaurant_name,
+            restaurant_description: r.description,
+            image: r.image || meta.image || DEFAULT_IMAGES[idx % DEFAULT_IMAGES.length],
+            branch_id: `branch-mock-${idx}`,
+            branch_name: 'Main Dining Branch',
+            branch_address: r.address || 'Heritage City Center',
+            city: 'Kolkata',
+            state: 'West Bengal',
+            distance_km: Number((0.8 + idx * 0.9).toFixed(1)),
+          };
+        });
+
+        const filtered = mockNearby.filter(
+          (item) => item.distance_km <= (params.radius_km ?? 3.0)
+        );
+
+        return {
+          success: true,
+          message: filtered.length > 0 ? 'Nearby restaurants retrieved successfully' : 'No restaurants found within the selected radius',
+          search_location: params.place_name || params.location || 'Current Coordinates',
+          search_radius_km: params.radius_km ?? 3.0,
+          total_results: filtered.length,
+          restaurants: filtered,
+        };
+      }
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Reverse geocode GPS coordinates to a friendly place name
+   * GET /restaurants/reverse-geocode
+   */
+  async reverseGeocode(latitude: number, longitude: number): Promise<string> {
+    try {
+      const response = await apiClient.get<{ success: boolean; locality: string }>(
+        '/restaurants/reverse-geocode',
+        { params: { latitude, longitude } }
+      );
+      return response.data?.locality || `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+    } catch {
+      return `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+    }
+  },
 };
+
+/**
+ * Deduplicate and group multiple branch matches by restaurant
+ */
+export function groupNearbyRestaurants(
+  items: NearbyRestaurantItem[]
+): GroupedNearbyRestaurant[] {
+  const map = new Map<string, GroupedNearbyRestaurant>();
+  const storedMeta = getStoredRestaurantMetadata();
+
+  for (const item of items) {
+    const existing = map.get(item.restaurant_id);
+    const branchInfo = {
+      branch_id: item.branch_id,
+      branch_name: item.branch_name,
+      branch_address: item.branch_address,
+      city: item.city,
+      state: item.state,
+      distance_km: item.distance_km,
+    };
+
+    if (!existing) {
+      const meta = storedMeta[item.restaurant_id] || {};
+      map.set(item.restaurant_id, {
+        restaurant_id: item.restaurant_id,
+        restaurant_name: item.restaurant_name,
+        restaurant_description: item.restaurant_description,
+        image: item.image || meta.image,
+        cuisine: meta.cuisine || 'Multi-Cuisine Delicacies',
+        nearest_distance_km: item.distance_km,
+        nearest_branch_address: item.branch_address,
+        nearest_branch_id: item.branch_id,
+        branches: [branchInfo],
+      });
+    } else {
+      existing.branches.push(branchInfo);
+      if (item.distance_km < existing.nearest_distance_km) {
+        existing.nearest_distance_km = item.distance_km;
+        existing.nearest_branch_address = item.branch_address;
+        existing.nearest_branch_id = item.branch_id;
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) => a.nearest_distance_km - b.nearest_distance_km
+  );
+}

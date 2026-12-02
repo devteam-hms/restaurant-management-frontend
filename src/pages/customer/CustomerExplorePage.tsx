@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, MapPin, Star, Plus, Check, ArrowRight, UtensilsCrossed } from 'lucide-react';
 import { restaurantService } from '@/services/restaurant.service';
 import { branchService } from '@/services/branch.service';
@@ -24,6 +24,9 @@ export const CustomerExplorePage: React.FC = () => {
 
   const { addItem, totalCount } = useCart();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const urlRestaurantId = searchParams.get('restaurant_id');
+  const urlBranchId = searchParams.get('branch_id');
 
   useEffect(() => {
     let isMounted = true;
@@ -35,14 +38,20 @@ export const CustomerExplorePage: React.FC = () => {
         const restList = res.data || [];
         setRestaurants(restList);
         if (restList.length > 0) {
-          const firstRest = restList[0];
+          const matchRest = urlRestaurantId
+            ? restList.find((r) => r.restaurant_id === urlRestaurantId)
+            : null;
+          const firstRest = matchRest || restList[0];
           setSelectedRestaurant(firstRest);
           const bRes = await branchService.getBranches({ restaurant_id: firstRest.restaurant_id });
           if (!isMounted) return;
           const branchList = bRes.data || [];
           setBranches(branchList);
           if (branchList.length > 0) {
-            const firstBranch = branchList[0].branch_id;
+            const matchBranch = urlBranchId
+              ? branchList.find((b) => b.branch_id === urlBranchId)
+              : null;
+            const firstBranch = matchBranch?.branch_id || branchList[0].branch_id;
             setSelectedBranchId(firstBranch);
             try {
               const mRes = await menuService.getMenusByBranch(firstBranch, { limit: 100 });

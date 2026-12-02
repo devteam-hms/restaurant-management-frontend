@@ -6,6 +6,7 @@ import { restaurantService } from '@/services/restaurant.service';
 import { RestaurantItem } from '@/types/restaurant';
 import { Input } from '@/components/common/Input';
 import { Button } from '@/components/common/Button';
+import { NearbyRestaurantsSection } from '@/components/customer/NearbyRestaurantsSection';
 
 export const RestaurantsExplorePage: React.FC = () => {
   const [restaurants, setRestaurants] = useState<RestaurantItem[]>([]);
@@ -152,6 +153,10 @@ export const RestaurantsExplorePage: React.FC = () => {
             </motion.div>
           ))
         )}
+      </div>
+      {/* Nearby Restaurant Discovery */}
+      <div className="pt-8 border-t border-border/60">
+        <NearbyRestaurantsSection />
       </div>
     </div>
   );

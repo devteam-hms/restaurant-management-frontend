@@ -15,10 +15,11 @@ import {
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchRestaurants } from '@/store/slices/restaurantSlice';
 import { fetchBranches } from '@/store/slices/branchSlice';
-import { branchService } from '@/services/branch.service';
+import { branchService, resolveQRImageUrl } from '@/services/branch.service';
 import { BranchQRDetails } from '@/types/branch';
 import { Card } from '@/components/common/Card';
 import { Button } from '@/components/common/Button';
+import { CustomSelect } from '@/components/common/CustomSelect';
 import { useToast } from '@/context/ToastContext';
 
 export const BranchQRManagerCard: React.FC = () => {
@@ -151,16 +152,20 @@ export const BranchQRManagerCard: React.FC = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const qrImageUrl = selectedBranchId
-    ? branchService.getBranchQRImageUrl(selectedBranchId)
-    : '';
+  const qrImageUrl = resolveQRImageUrl(
+    qrDetails?.qr_preview_url,
+    selectedBranchId,
+    qrDetails?.menu_url
+  );
 
   const isQrActive = Boolean(qrDetails?.public_menu_code);
 
   return (
-    <div className="p-6 sm:p-8 rounded-2xl bg-surface border border-border shadow-luxury relative overflow-hidden">
+    <div className="p-6 sm:p-8 rounded-2xl bg-surface border border-border shadow-luxury relative">
       {/* Background Accent Gradient */}
-      <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-gradient-to-l from-primary/10 to-transparent pointer-events-none" />
+      <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none">
+        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-gradient-to-l from-primary/10 to-transparent" />
+      </div>
 
       <div className="relative z-10 space-y-6">
         {/* Header Block */}
@@ -187,28 +192,25 @@ export const BranchQRManagerCard: React.FC = () => {
         </div>
 
         {/* Selection Row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 relative z-20">
           {/* Restaurant Selector */}
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
               <Store className="w-3.5 h-3.5 text-primary" />
               <span>Select Restaurant</span>
             </label>
-            <select
+            <CustomSelect
+              compact
               value={selectedRestaurantId}
-              onChange={(e) => setSelectedRestaurantId(e.target.value)}
-              className="w-full h-10 px-3 text-xs rounded-lg border border-border bg-surface text-foreground focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
-            >
-              {restaurants.length === 0 ? (
-                <option value="">No restaurants available</option>
-              ) : (
-                restaurants.map((r) => (
-                  <option key={r.restaurant_id} value={r.restaurant_id}>
-                    {r.restaurant_name}
-                  </option>
-                ))
-              )}
-            </select>
+              onChange={(val) => setSelectedRestaurantId(val)}
+              placeholder="No restaurants available"
+              disabled={restaurants.length === 0}
+              triggerClassName="h-10 bg-surface rounded-2xl"
+              options={restaurants.map((r) => ({
+                value: r.restaurant_id,
+                label: r.restaurant_name,
+              }))}
+            />
           </div>
 
           {/* Branch Selector */}
@@ -217,22 +219,19 @@ export const BranchQRManagerCard: React.FC = () => {
               <MapPin className="w-3.5 h-3.5 text-primary" />
               <span>Select Branch</span>
             </label>
-            <select
+            <CustomSelect
+              compact
               value={selectedBranchId}
-              onChange={(e) => setSelectedBranchId(e.target.value)}
+              onChange={(val) => setSelectedBranchId(val)}
               disabled={filteredBranches.length === 0}
-              className="w-full h-10 px-3 text-xs rounded-lg border border-border bg-surface text-foreground focus:outline-none focus:ring-1 focus:ring-primary transition-colors disabled:opacity-50"
-            >
-              {filteredBranches.length === 0 ? (
-                <option value="">No branches under this restaurant</option>
-              ) : (
-                filteredBranches.map((b) => (
-                  <option key={b.branch_id} value={b.branch_id}>
-                    {b.branch_name} {b.city ? `(${b.city})` : ''}
-                  </option>
-                ))
-              )}
-            </select>
+              placeholder="No branches under this restaurant"
+              triggerClassName="h-10 bg-surface rounded-2xl"
+              options={filteredBranches.map((b) => ({
+                value: b.branch_id,
+                label: b.branch_name,
+                sublabel: b.city || undefined,
+              }))}
+            />
           </div>
         </div>
 
@@ -362,6 +361,14 @@ export const BranchQRManagerCard: React.FC = () => {
                       src={qrImageUrl}
                       alt={`QR Code for ${selectedBranch.branch_name}`}
                       className="w-44 h-44 object-contain rounded"
+                      onError={(e) => {
+                        if (qrDetails?.menu_url) {
+                          const fallback = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qrDetails.menu_url)}`;
+                          if ((e.target as HTMLImageElement).src !== fallback) {
+                            (e.target as HTMLImageElement).src = fallback;
+                          }
+                        }
+                      }}
                     />
                   </div>
                   <div>

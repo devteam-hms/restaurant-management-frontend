@@ -22,7 +22,7 @@ import { OrderStatusBadge, PaymentStatusBadge } from '@/components/common/Badge'
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
 import { BranchQRManagerCard } from '@/components/qr/BranchQRManagerCard';
 import { formatCurrency, formatDate, parseUtcDate, getTimeBasedGreeting } from '@/lib/utils';
-import { useAppDispatch } from '@/store/hooks';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchRestaurants } from '@/store/slices/restaurantSlice';
 import { fetchBranches } from '@/store/slices/branchSlice';
 import { fetchOrders } from '@/store/slices/orderSlice';
@@ -32,12 +32,27 @@ import { fetchCustomers } from '@/store/slices/customerSlice';
 export const AdminDashboardPage: React.FC = () => {
   const dispatch = useAppDispatch();
   const { user } = useAuth();
+  const { items: reduxRestaurants, total: reduxRestTotal } = useAppSelector((state) => state.restaurants);
+  const { items: reduxBranches, total: reduxBranchTotal } = useAppSelector((state) => state.branches);
+
   const [totalRestaurants, setTotalRestaurants] = useState<number>(0);
   const [totalBranches, setTotalBranches] = useState<number>(0);
   const [totalOrders, setTotalOrders] = useState<number>(0);
   const [totalRevenue, setTotalRevenue] = useState<number>(0);
   const [totalCustomers, setTotalCustomers] = useState<number>(0);
   const [recentOrders, setRecentOrders] = useState<OrderItemResponseModel[]>([]);
+
+  // Compute live effective counts (combines fetched API results with Redux cached items)
+  const effectiveRestaurantsCount = Math.max(
+    totalRestaurants,
+    reduxRestTotal || 0,
+    reduxRestaurants?.length || 0
+  );
+  const effectiveBranchesCount = Math.max(
+    totalBranches,
+    reduxBranchTotal || 0,
+    reduxBranches?.length || 0
+  );
   const [statusDistribution, setStatusDistribution] = useState<{
     preparing: { count: number; pct: number };
     completed: { count: number; pct: number };
@@ -66,13 +81,19 @@ export const AdminDashboardPage: React.FC = () => {
     }
 
     try {
-      const [rRes, bRes, oRes, billsRes, cRes] = await Promise.all([
+      const [rSettled, bSettled, oSettled, billsSettled, cSettled] = await Promise.allSettled([
         dispatch(fetchRestaurants({ page: 1, limit: 100 })).unwrap(),
         dispatch(fetchBranches({ limit: 100 })).unwrap(),
         dispatch(fetchOrders({ limit: 100 })).unwrap(),
         dispatch(fetchBills({ limit: 100 })).unwrap(),
         dispatch(fetchCustomers()).unwrap(),
       ]);
+
+      const rRes = rSettled.status === 'fulfilled' ? rSettled.value : { data: [], total: 0 };
+      const bRes = bSettled.status === 'fulfilled' ? bSettled.value : { data: [], total: 0 };
+      const oRes = oSettled.status === 'fulfilled' ? oSettled.value : { data: [], total: 0 };
+      const billsRes = billsSettled.status === 'fulfilled' ? billsSettled.value : { data: [], total: 0 };
+      const cRes = cSettled.status === 'fulfilled' ? cSettled.value : [];
 
       // Normalize accurate record counts across backend pagination metadata and response arrays
       const restCount =
@@ -87,7 +108,7 @@ export const AdminDashboardPage: React.FC = () => {
       setTotalRestaurants(restCount);
       setTotalBranches(branchCount);
       setTotalOrders(orderCount);
-      setTotalCustomers(cRes.length);
+      setTotalCustomers(Array.isArray(cRes) ? cRes.length : 0);
 
       // 1. Dynamic Total Revenue:
       // Orders that are active and not cancelled contribute directly to operational revenue.
@@ -269,10 +290,10 @@ export const AdminDashboardPage: React.FC = () => {
               <Store className="w-4 h-4 text-primary" />
             </div>
             <div className="font-serif text-3xl font-medium text-foreground">
-              {isLoading ? '—' : totalRestaurants}
+              {isLoading && effectiveRestaurantsCount === 0 ? '—' : effectiveRestaurantsCount}
             </div>
             <p className="text-[11px] text-muted">
-              {totalRestaurants} active concept{totalRestaurants === 1 ? '' : 's'}
+              {effectiveRestaurantsCount} active concept{effectiveRestaurantsCount === 1 ? '' : 's'}
             </p>
           </Card>
 
@@ -283,10 +304,10 @@ export const AdminDashboardPage: React.FC = () => {
               <UtensilsCrossed className="w-4 h-4 text-primary" />
             </div>
             <div className="font-serif text-3xl font-medium text-foreground">
-              {isLoading ? '—' : totalBranches}
+              {isLoading && effectiveBranchesCount === 0 ? '—' : effectiveBranchesCount}
             </div>
             <p className="text-[11px] text-muted">
-              {totalBranches} pan-India branch{totalBranches === 1 ? '' : 'es'}
+              {effectiveBranchesCount} pan-India branch{effectiveBranchesCount === 1 ? '' : 'es'}
             </p>
           </Card>
 

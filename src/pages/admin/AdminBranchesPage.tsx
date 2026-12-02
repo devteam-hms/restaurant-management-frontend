@@ -15,6 +15,7 @@ import {
   Copy,
   Check,
   RefreshCw,
+  Crosshair,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
@@ -25,12 +26,14 @@ import {
 } from '@/store/slices/branchSlice';
 import { fetchRestaurants } from '@/store/slices/restaurantSlice';
 import { BranchItem, BranchQRDetails } from '@/types/branch';
-import { branchService } from '@/services/branch.service';
+import { branchService, resolveQRImageUrl } from '@/services/branch.service';
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Input } from '@/components/common/Input';
+import { LocationPickerMap, LocationSelectedData } from '@/components/common/LocationPickerMap';
+import { locationService } from '@/services/locationService';
 import { useToast } from '@/context/ToastContext';
 
 export const AdminBranchesPage: React.FC = () => {
@@ -61,10 +64,24 @@ export const AdminBranchesPage: React.FC = () => {
   // Form states
   const [branchName, setBranchName] = useState('');
   const [address, setAddress] = useState('');
+  const [locality, setLocality] = useState('');
+  const [district, setDistrict] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
+  const [pincode, setPincode] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
+  const [formattedAddress, setFormattedAddress] = useState('');
+  const [locationSource, setLocationSource] = useState<'gps' | 'search' | 'manual_pin' | undefined>(undefined);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [geocodingProvider, setGeocodingProvider] = useState<string | null>(null);
+  const [geocodingPlaceId, setGeocodingPlaceId] = useState<string | null>(null);
+  const [providerPrecision, setProviderPrecision] = useState<string | null>(null);
+  const [providerConfidence, setProviderConfidence] = useState<number | null>(null);
+  const [providerMatched, setProviderMatched] = useState<boolean>(false);
+  const [isPinConfirmed, setIsPinConfirmed] = useState(false);
   const [openingHours, setOpeningHours] = useState('18:00 – 23:30');
   const [capacity, setCapacity] = useState(60);
   const [formRestaurantId, setFormRestaurantId] = useState('');
@@ -82,14 +99,66 @@ export const AdminBranchesPage: React.FC = () => {
     }
   }, [restaurants, selectedRestaurantId, formRestaurantId]);
 
+  const handleLocationSelected = (data: LocationSelectedData) => {
+    setLatitude(data.latitude);
+    setLongitude(data.longitude);
+    if (data.address) setAddress(data.address);
+    if (data.locality) setLocality(data.locality);
+    if (data.district) setDistrict(data.district);
+    if (data.city) setCity(data.city);
+    if (data.state) setState(data.state);
+    if (data.pincode) setPincode(data.pincode);
+    if (data.formatted_address || data.displayName) {
+      setFormattedAddress(data.formatted_address || data.displayName || '');
+    }
+    if (data.location_source) setLocationSource(data.location_source);
+    if (typeof data.gps_accuracy_meters === 'number') {
+      setGpsAccuracy(data.gps_accuracy_meters);
+    } else if (data.gps_accuracy_meters === null) {
+      setGpsAccuracy(null);
+    }
+    if (data.geocoding_provider !== undefined) {
+      setGeocodingProvider(data.geocoding_provider || null);
+    }
+    if (data.geocoding_place_id !== undefined) {
+      setGeocodingPlaceId(data.geocoding_place_id || null);
+    }
+    if (data.provider_precision !== undefined) {
+      setProviderPrecision(data.provider_precision || null);
+    }
+    if (data.provider_confidence !== undefined) {
+      setProviderConfidence(data.provider_confidence ?? null);
+    }
+    if (typeof data.provider_matched === 'boolean') {
+      setProviderMatched(data.provider_matched);
+    }
+    if (typeof data.isConfirmed === 'boolean') {
+      setIsPinConfirmed(data.isConfirmed);
+    }
+  };
+
   const openCreateModal = () => {
     setEditingBranch(null);
     setBranchName('');
-    setAddress('Block C, Connaught Place');
-    setCity('New Delhi');
-    setState('Delhi');
-    setEmail('cp@saffronspice.com');
-    setPhone('+91 98110 56789');
+    setAddress('');
+    setLocality('');
+    setDistrict('');
+    setCity('');
+    setState('');
+    setPincode('');
+    setEmail('');
+    setPhone('');
+    setLatitude(null);
+    setLongitude(null);
+    setFormattedAddress('');
+    setLocationSource(undefined);
+    setGpsAccuracy(null);
+    setGeocodingProvider(null);
+    setGeocodingPlaceId(null);
+    setProviderPrecision(null);
+    setProviderConfidence(null);
+    setProviderMatched(false);
+    setIsPinConfirmed(false);
     setOpeningHours('12:00 – 23:30 (Daily)');
     setCapacity(80);
     setFormRestaurantId(selectedRestaurantId || restaurants[0]?.restaurant_id || '');
@@ -100,10 +169,36 @@ export const AdminBranchesPage: React.FC = () => {
     setEditingBranch(b);
     setBranchName(b.branch_name);
     setAddress(b.address);
+    setLocality(b.locality || '');
+    setDistrict(b.district || '');
     setCity(b.city);
     setState(b.state);
+    setPincode(b.pincode || '');
     setEmail(b.email);
     setPhone(b.phone || '');
+    setFormattedAddress(b.formatted_address || '');
+    setLocationSource(b.location_source);
+    setGpsAccuracy(b.gps_accuracy_meters ?? null);
+    setGeocodingProvider(b.geocoding_provider || null);
+    setGeocodingPlaceId(b.geocoding_place_id || null);
+    setProviderPrecision(null);
+    setProviderConfidence(null);
+    setProviderMatched(Boolean(b.geocoding_status === 'completed'));
+    const bLat =
+      typeof b.latitude === 'number' && !isNaN(b.latitude)
+        ? b.latitude
+        : b.location?.coordinates && b.location.coordinates.length === 2
+        ? b.location.coordinates[1]
+        : null;
+    const bLon =
+      typeof b.longitude === 'number' && !isNaN(b.longitude)
+        ? b.longitude
+        : b.location?.coordinates && b.location.coordinates.length === 2
+        ? b.location.coordinates[0]
+        : null;
+    setLatitude(bLat);
+    setLongitude(bLon);
+    setIsPinConfirmed(Boolean(b.location_confirmed && bLat !== null && bLon !== null));
     setOpeningHours(b.opening_hours || '18:00 – 23:30');
     setCapacity(b.capacity || 60);
     setFormRestaurantId(b.restaurant_id);
@@ -168,40 +263,132 @@ export const AdminBranchesPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Coordinate presence
+    if (latitude === null || longitude === null) {
+      toastError('Location Pinpoint Required', 'Please pinpoint your restaurant branch location on the interactive map.');
+      return;
+    }
+
+    // Coordinate boundary validation for India
+    if (latitude < 6.0 || latitude > 38.0 || longitude < 68.0 || longitude > 98.0) {
+      toastError(
+        'Coordinates Out of Bounds',
+        `Selected coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)}) must be within India (Lat 6°-38° N, Lon 68°-98° E).`
+      );
+      return;
+    }
+
+    // Pinpoint confirmation requirement
+    if (!isPinConfirmed) {
+      toastError(
+        'Pinpoint Confirmation Required',
+        'Please verify and click "Confirm Pinpoint" on the map before saving this branch.'
+      );
+      return;
+    }
+
+    // 6-digit Indian PIN code validation
+    if (pincode.trim() && !/^\d{6}$/.test(pincode.trim())) {
+      toastError('Invalid PIN Code', 'Please enter a valid 6-digit Indian PIN code (e.g. 700099).');
+      return;
+    }
+
     try {
+      let savedBranchId: string | null = null;
       if (editingBranch) {
-        await dispatch(
+        const updated = await dispatch(
           updateBranch({
             id: editingBranch.branch_id,
             payload: {
               branch_name: branchName,
               address,
+              street_address: address,
+              locality: locality.trim() || undefined,
+              district: district.trim() || undefined,
               city,
               state,
+              pincode: pincode.trim() || undefined,
+              formatted_address: formattedAddress.trim() || undefined,
+              country: 'India',
+              location_source: locationSource,
+              gps_accuracy_meters: gpsAccuracy,
+              location_confirmed: true,
+              geocoding_provider: geocodingProvider || undefined,
+              geocoding_place_id: geocodingPlaceId || undefined,
               email,
               phone,
+              latitude: Number(latitude),
+              longitude: Number(longitude),
               opening_hours: openingHours,
               capacity,
             },
             restaurantId: selectedRestaurantId || undefined,
           })
         ).unwrap();
+        savedBranchId = updated.id || editingBranch.branch_id;
         success('Branch Updated', `${branchName} details saved.`);
       } else {
-        await dispatch(
+        const created = await dispatch(
           createBranch({
             restaurant_id: formRestaurantId,
             branch_name: branchName,
             address,
+            street_address: address,
+            locality: locality.trim() || undefined,
+            district: district.trim() || undefined,
             city,
             state,
+            pincode: pincode.trim() || undefined,
+            formatted_address: formattedAddress.trim() || undefined,
+            country: 'India',
+            location_source: locationSource,
+            gps_accuracy_meters: gpsAccuracy,
+            location_confirmed: true,
+            geocoding_provider: geocodingProvider || undefined,
+            geocoding_place_id: geocodingPlaceId || undefined,
             email,
             phone,
+            latitude: Number(latitude),
+            longitude: Number(longitude),
             opening_hours: openingHours,
             capacity,
           })
         ).unwrap();
+        savedBranchId = created.id || (created as any).branch_id || null;
         success('Branch Created', `${branchName} location established.`);
+      }
+
+      if (savedBranchId) {
+        await locationService
+          .saveBranchLocation(savedBranchId, {
+            latitude: Number(latitude),
+            longitude: Number(longitude),
+            address: {
+              street: address.trim(),
+              locality: locality.trim(),
+              city: city.trim(),
+              state: state.trim(),
+              pincode: pincode.trim(),
+              country: 'India',
+              formatted_address:
+                formattedAddress.trim() ||
+                [address, locality, city, state, pincode, 'India']
+                  .filter(Boolean)
+                  .join(', '),
+              district: district.trim(),
+            },
+            owner_confirmed: true,
+            source: geocodingProvider || locationSource || 'manual_pin',
+            provider_place_id: geocodingPlaceId,
+            provider_precision: providerPrecision,
+            provider_confidence: providerConfidence,
+            provider_matched: providerMatched,
+            gps_accuracy_meters: gpsAccuracy,
+          })
+          .catch(() => {
+            // Branch record already saved with coordinates; metadata sync failure is non-fatal
+          });
       }
       setModalOpen(false);
     } catch (e: any) {
@@ -283,9 +470,26 @@ export const AdminBranchesPage: React.FC = () => {
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between">
-                    <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                      {b.city}, {b.state}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                        {b.city}, {b.state}
+                      </span>
+                      {b.locality && (
+                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-surface-secondary text-foreground/80 border border-border">
+                          {b.locality}
+                        </span>
+                      )}
+                      {b.district && b.district.toLowerCase() !== b.city.toLowerCase() && (
+                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-surface-secondary text-foreground/70 border border-border">
+                          {b.district}
+                        </span>
+                      )}
+                      {b.location_source && (
+                        <span className="text-[9px] uppercase font-mono tracking-wider px-1.5 py-0.5 rounded bg-primary/5 text-primary/80 border border-primary/20">
+                          {b.location_source.replace('_', ' ')}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-xs font-mono text-muted">Cap: {b.capacity || 60} covers</span>
                   </div>
 
@@ -294,6 +498,15 @@ export const AdminBranchesPage: React.FC = () => {
                     <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
                     <span>{b.address}</span>
                   </p>
+                  {(typeof b.latitude === 'number' || b.location?.coordinates) && (
+                    <p className="text-[11px] font-mono text-primary/80 flex items-center gap-1">
+                      <Crosshair className="w-3 h-3 text-primary shrink-0" />
+                      <span>
+                        {(b.latitude ?? b.location?.coordinates?.[1])?.toFixed(4)}° N,{' '}
+                        {(b.longitude ?? b.location?.coordinates?.[0])?.toFixed(4)}° E
+                      </span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 text-xs text-muted border-t border-border/60 pt-3">
@@ -343,8 +556,8 @@ export const AdminBranchesPage: React.FC = () => {
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editingBranch ? 'Edit Branch Location' : 'Establish New Branch'}
-        subtitle="Specify branch address, contact, and guest seating capacity"
-        maxWidth="lg"
+        subtitle="Search location, pinpoint coordinates on interactive map, and set branch details"
+        maxWidth="xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           {!editingBranch && (
@@ -371,42 +584,136 @@ export const AdminBranchesPage: React.FC = () => {
             label="Branch Name"
             value={branchName}
             onChange={(e) => setBranchName(e.target.value)}
-            placeholder="e.g. The Bengal Table — Park Street Flagship"
+            placeholder="e.g. The Bengal Table — Mukundapur Express"
             required
           />
+
+          {/* Interactive Map Location Picker Section */}
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                Interactive Map Location Picker (India)
+              </label>
+              <div className="flex items-center gap-2">
+                {isPinConfirmed ? (
+                  <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-medium bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">
+                    <Check className="w-3 h-3" />
+                    <span>Pinpoint Confirmed</span>
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-amber-400 flex items-center gap-1 font-medium bg-amber-950/60 px-2 py-0.5 rounded border border-amber-800/60">
+                    <MapPin className="w-3 h-3" />
+                    <span>Search or Pin Location</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <LocationPickerMap
+              latitude={latitude}
+              longitude={longitude}
+              onLocationSelect={handleLocationSelected}
+              defaultCenter={
+                latitude !== null && longitude !== null
+                  ? [latitude, longitude]
+                  : [22.5726, 88.3639]
+              }
+              height="330px"
+              isConfirmed={isPinConfirmed}
+              onConfirmPin={() => setIsPinConfirmed(true)}
+              onUnlockPin={() => setIsPinConfirmed(false)}
+            />
+          </div>
 
           <Input
-            label="Street Address"
+            label="Street Address / Building"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
-            placeholder="18 Park Street, Central Kolkata"
+            placeholder="e.g. EM Bypass, Near Peerless Hospital"
             required
           />
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input
-              label="City"
+              label="Locality / Area"
+              value={locality}
+              onChange={(e) => setLocality(e.target.value)}
+              placeholder="e.g. Mukundapur"
+            />
+            <Input
+              label="City / Town"
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              placeholder="Kolkata"
+              placeholder="e.g. Kolkata"
               required
             />
+            <Input
+              label="District"
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+              placeholder="e.g. South 24 Parganas"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="State / Region"
               value={state}
               onChange={(e) => setState(e.target.value)}
-              placeholder="West Bengal"
+              placeholder="e.g. West Bengal"
               required
+            />
+            <Input
+              label="PIN Code (6 digits)"
+              value={pincode}
+              onChange={(e) => setPincode(e.target.value)}
+              placeholder="e.g. 700099"
+              maxLength={6}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                Latitude Coordinate (India: 6.0° – 38.0° N)
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={latitude !== null ? latitude : ''}
+                onChange={(e) => {
+                  const val = e.target.value ? parseFloat(e.target.value) : null;
+                  setLatitude(val);
+                }}
+                placeholder="6.0 to 38.0 (e.g. 22.4988)"
+                className="w-full bg-surface-secondary text-foreground text-sm font-mono rounded-lg p-2.5 border border-border focus:border-primary focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                Longitude Coordinate (India: 68.0° – 98.0° E)
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={longitude !== null ? longitude : ''}
+                onChange={(e) => {
+                  const val = e.target.value ? parseFloat(e.target.value) : null;
+                  setLongitude(val);
+                }}
+                placeholder="68.0 to 98.0 (e.g. 88.3965)"
+                className="w-full bg-surface-secondary text-foreground text-sm font-mono rounded-lg p-2.5 border border-border focus:border-primary focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Contact Email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="parkstreet@bengaltable.com"
+              placeholder="mukundapur@bengaltable.com"
               required
             />
             <Input
@@ -418,7 +725,7 @@ export const AdminBranchesPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Opening Hours"
               value={openingHours}
@@ -477,9 +784,17 @@ export const AdminBranchesPage: React.FC = () => {
               <>
                 <div className="p-3 bg-white rounded-xl shadow-md inline-block border border-gray-100">
                   <img
-                    src={branchService.getBranchQRImageUrl(qrBranch!.branch_id)}
+                    src={resolveQRImageUrl(qrDetails?.qr_preview_url, qrBranch?.branch_id, qrDetails?.menu_url)}
                     alt={`QR Code for ${qrBranch?.branch_name}`}
                     className="w-48 h-48 object-contain"
+                    onError={(e) => {
+                      if (qrDetails?.menu_url) {
+                        const fallback = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qrDetails.menu_url)}`;
+                        if ((e.target as HTMLImageElement).src !== fallback) {
+                          (e.target as HTMLImageElement).src = fallback;
+                        }
+                      }
+                    }}
                   />
                 </div>
                 <div className="space-y-1">

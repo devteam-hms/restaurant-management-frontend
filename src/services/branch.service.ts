@@ -13,7 +13,55 @@ import { INITIAL_BRANCHES } from './mockData';
 let branchesCache = [...INITIAL_BRANCHES];
 
 const BRANCH_PHONE_STORAGE_KEY = 'rms_branch_phones';
+const BRANCH_QR_STORAGE_KEY_PREFIX = 'rms_branch_qr_';
 const inMemoryPhoneCache: Record<string, string> = {};
+
+export function getStoredBranchQR(branchId: string): BranchQRDetails | null {
+  if (!branchId || typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`${BRANCH_QR_STORAGE_KEY_PREFIX}${branchId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredBranchQR(branchId: string, details: BranchQRDetails): void {
+  if (!branchId || typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(`${BRANCH_QR_STORAGE_KEY_PREFIX}${branchId}`, JSON.stringify(details));
+  } catch {}
+}
+
+export function resolveQRImageUrl(url?: string | null, branchId?: string, menuUrl?: string | null): string {
+  const fallbackUrl = menuUrl
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(menuUrl)}`
+    : '';
+
+  const trimmed = String(url || '').trim();
+
+  // If already absolute or data URI
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+
+  const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+  const serverHost = apiBase.replace(/\/api\/v1\/?$/, '');
+
+  if (trimmed.startsWith('/')) {
+    return `${serverHost}${trimmed}`;
+  }
+
+  if (branchId) {
+    const stored = getStoredBranchQR(branchId);
+    if (stored?.qr_preview_url) {
+      return resolveQRImageUrl(stored.qr_preview_url, undefined, menuUrl);
+    }
+    return `${apiBase}/branches/${encodeURIComponent(branchId)}/qr/preview`;
+  }
+
+  return fallbackUrl;
+}
 
 export function getStoredPhones(): Record<string, string> {
   const result: Record<string, string> = { ...inMemoryPhoneCache };
@@ -173,10 +221,23 @@ export const branchService = {
         restaurant_id: payload.restaurant_id,
         branch_name: payload.branch_name,
         address: payload.address,
+        street_address: payload.street_address || payload.address,
+        locality: payload.locality || undefined,
+        district: payload.district || undefined,
         city: payload.city,
         state: payload.state,
+        pincode: payload.pincode || undefined,
+        formatted_address: payload.formatted_address || undefined,
+        country: payload.country || 'India',
         email: payload.email,
         phone: payload.phone,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
+        location_source: payload.location_source,
+        gps_accuracy_meters: payload.gps_accuracy_meters ?? undefined,
+        location_confirmed: payload.location_confirmed ?? false,
+        geocoding_provider: payload.geocoding_provider || undefined,
+        geocoding_place_id: payload.geocoding_place_id || undefined,
       });
       const data = response.data;
       const branchId = data.id || (data as any).branch_id;
@@ -236,10 +297,23 @@ export const branchService = {
         {
           branch_name: payload.branch_name,
           address: payload.address,
+          street_address: payload.street_address,
+          locality: payload.locality,
+          district: payload.district,
           city: payload.city,
           state: payload.state,
+          pincode: payload.pincode,
+          formatted_address: payload.formatted_address,
+          country: payload.country,
           email: payload.email,
           phone: payload.phone,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          location_source: payload.location_source,
+          gps_accuracy_meters: payload.gps_accuracy_meters ?? undefined,
+          location_confirmed: payload.location_confirmed,
+          geocoding_provider: payload.geocoding_provider,
+          geocoding_place_id: payload.geocoding_place_id,
         }
       );
       const data = response.data;
@@ -307,14 +381,43 @@ export const branchService = {
    * GET /branches/{branch_id}/qr
    */
   async getBranchQR(branchId: string): Promise<BranchQRResponse> {
+    const isMockBranch = branchId.startsWith('branch-') || branchId.startsWith('mock-');
+    const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
+
     try {
-      const response = await apiClient.get<BranchQRResponse>(
-        `/branches/${encodeURIComponent(branchId)}/qr`
-      );
-      return response.data;
+      if (!isMockBranch) {
+        const response = await apiClient.get<BranchQRResponse>(
+          `/branches/${encodeURIComponent(branchId)}/qr`
+        );
+        return response.data;
+      }
     } catch (err: any) {
-      throw new Error(extractErrorMessage(err));
+      if (!enableMock && !isMockBranch) {
+        throw new Error(extractErrorMessage(err));
+      }
     }
+
+    if (enableMock || isMockBranch) {
+      const stored = getStoredBranchQR(branchId);
+      if (stored) {
+        return { success: true, data: stored };
+      }
+      const branchMatch = branchesCache.find((b) => b.branch_id === branchId);
+      return {
+        success: true,
+        data: {
+          branch_id: branchId,
+          branch_name: branchMatch?.branch_name || 'Branch',
+          public_menu_code: null,
+          menu_url: null,
+          qr_status: 'not_generated',
+          qr_generated_at: null,
+          qr_preview_url: null,
+        },
+      };
+    }
+
+    throw new Error('Branch QR not found');
   },
 
   /**
@@ -325,18 +428,65 @@ export const branchService = {
     branchId: string,
     regenerate: boolean = false
   ): Promise<BranchQRResponse> {
+    const isMockBranch = branchId.startsWith('branch-') || branchId.startsWith('mock-');
+    const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
+
     try {
-      const response = await apiClient.post<BranchQRResponse>(
-        `/branches/${encodeURIComponent(branchId)}/qr`,
-        null,
-        {
-          params: { regenerate },
-        }
-      );
-      return response.data;
+      if (!isMockBranch) {
+        const response = await apiClient.post<BranchQRResponse>(
+          `/branches/${encodeURIComponent(branchId)}/qr`,
+          null,
+          {
+            params: { regenerate },
+          }
+        );
+        return response.data;
+      }
     } catch (err: any) {
-      throw new Error(extractErrorMessage(err));
+      if (!enableMock && !isMockBranch) {
+        throw new Error(extractErrorMessage(err));
+      }
     }
+
+    if (enableMock || isMockBranch) {
+      const existing = getStoredBranchQR(branchId);
+      if (existing?.public_menu_code && !regenerate) {
+        return {
+          success: true,
+          message: 'Branch QR code retrieved successfully',
+          data: existing,
+        };
+      }
+
+      const branchMatch = branchesCache.find((b) => b.branch_id === branchId);
+      const randomSuffix = Math.random().toString(36).substring(2, 9);
+      const code = `br_${randomSuffix}`;
+      const customerBaseUrl = 'http://localhost:5173';
+      const menuUrl = `${customerBaseUrl}/menu/${code}`;
+      const previewUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(menuUrl)}`;
+
+      const newQrData: BranchQRDetails = {
+        branch_id: branchId,
+        branch_name: branchMatch?.branch_name || 'Branch',
+        public_menu_code: code,
+        menu_url: menuUrl,
+        qr_status: 'active',
+        qr_generated_at: new Date().toISOString(),
+        qr_preview_url: previewUrl,
+      };
+
+      saveStoredBranchQR(branchId, newQrData);
+
+      return {
+        success: true,
+        message: regenerate
+          ? 'New QR code generated successfully'
+          : 'Branch QR code generated successfully',
+        data: newQrData,
+      };
+    }
+
+    throw new Error('Failed to generate branch QR code');
   },
 
   /**
@@ -344,26 +494,57 @@ export const branchService = {
    * GET /branches/{branch_id}/qr/download
    */
   async downloadBranchQR(branchId: string, branchName: string): Promise<void> {
-    try {
-      const response = await apiClient.get(
-        `/branches/${encodeURIComponent(branchId)}/qr/download`,
-        {
-          responseType: 'blob',
-        }
-      );
+    const isMockBranch = branchId.startsWith('branch-') || branchId.startsWith('mock-');
+    const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
 
-      const blob = new Blob([response.data], { type: 'image/png' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      const cleanName = branchName.replace(/[^a-zA-Z0-9_\-]/g, '_');
-      link.download = `qr_${cleanName}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
+    try {
+      if (!isMockBranch) {
+        const response = await apiClient.get(
+          `/branches/${encodeURIComponent(branchId)}/qr/download`,
+          {
+            responseType: 'blob',
+          }
+        );
+
+        const blob = new Blob([response.data], { type: 'image/png' });
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        const cleanName = branchName.replace(/[^a-zA-Z0-9_\-]/g, '_');
+        link.download = `qr_${cleanName}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+        return;
+      }
     } catch (err: any) {
-      throw new Error(extractErrorMessage(err));
+      if (!enableMock && !isMockBranch) {
+        throw new Error(extractErrorMessage(err));
+      }
+    }
+
+    if (enableMock || isMockBranch) {
+      const stored = getStoredBranchQR(branchId);
+      const menuUrl = stored?.menu_url || `http://localhost:5173/menu/br_${branchId}`;
+      const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(menuUrl)}`;
+      try {
+        const res = await fetch(qrApiUrl);
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        const cleanName = branchName.replace(/[^a-zA-Z0-9_\-]/g, '_');
+        link.download = `qr_${cleanName}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+        return;
+      } catch {
+        window.open(qrApiUrl, '_blank');
+        return;
+      }
     }
   },
 
@@ -371,6 +552,10 @@ export const branchService = {
    * Get direct preview URL for the QR code image
    */
   getBranchQRImageUrl(branchId: string): string {
+    const stored = getStoredBranchQR(branchId);
+    if (stored?.qr_preview_url) {
+      return resolveQRImageUrl(stored.qr_preview_url, branchId, stored.menu_url);
+    }
     return `${API_BASE_URL}/branches/${encodeURIComponent(branchId)}/qr/preview`;
   },
 };
