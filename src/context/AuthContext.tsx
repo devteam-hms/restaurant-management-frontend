@@ -124,7 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         TokenStorage.setUser(sanitized);
         // Sync fresh profile & tenant identity from backend
         authService.getCurrentUserFromServer().then((fresh) => {
-          if (fresh) {
+          if (fresh && TokenStorage.getAccessToken()) {
             const freshSanitized = {
               ...fresh,
               roles: normalizeRoles(fresh.roles, storedRoleType || undefined),
@@ -137,7 +137,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // If customer session, sync real customer full name from backend profile
         if (storedRoleType === 'customer' || isCustomerAuthorized(sanitized.roles)) {
           customerService.getProfile().then((prof) => {
-            if (prof && prof.name && prof.name !== prof.email) {
+            if (prof && prof.name && prof.name !== prof.email && TokenStorage.getAccessToken()) {
               setUser((prev) => (prev ? { ...prev, name: prof.name, avatar: prof.avatar || prev.avatar } : prev));
               TokenStorage.setUser({ ...sanitized, name: prof.name, avatar: prof.avatar || sanitized.avatar });
             }
@@ -217,13 +217,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (typeof window === 'undefined') return;
 
     const handleSessionCleared = () => {
-      setUser((prev) => {
-        if (prev) {
-          toastError('Session Expired', 'Your session has expired. Please sign in again.');
-        }
-        return null;
-      });
+      setUser(null);
       setSelectedRoleTypeState(null);
+      toastError('Session Expired', 'Your session has expired. Please sign in again.');
     };
 
     const handleStorage = (e: StorageEvent) => {
