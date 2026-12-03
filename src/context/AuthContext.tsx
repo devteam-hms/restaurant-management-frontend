@@ -99,7 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   );
                 }
               })
-              .catch(() => {});
+              .catch(() => { });
           }
 
           // Clean URL query parameters
@@ -141,7 +141,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setUser((prev) => (prev ? { ...prev, name: prof.name, avatar: prof.avatar || prev.avatar } : prev));
               TokenStorage.setUser({ ...sanitized, name: prof.name, avatar: prof.avatar || sanitized.avatar });
             }
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
       if (storedRoleType) {
@@ -192,7 +192,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setUser((prev) => (prev ? { ...prev, name: prof.name, avatar: prof.avatar || prev.avatar } : prev));
               TokenStorage.setUser({ ...authUser, name: prof.name, avatar: prof.avatar || authUser.avatar });
             }
-          }).catch(() => {});
+          }).catch(() => { });
         }
 
         toastSuccess('Welcome to RMS', `Signed in as ${authUser.name || authUser.email}`);
@@ -212,6 +212,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSelectedRoleTypeState(null);
     toastSuccess('Signed Out', 'You have been safely disconnected.');
   }, [toastSuccess]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleSessionCleared = () => {
+      setUser((prev) => {
+        if (prev) {
+          toastError('Session Expired', 'Your session has expired. Please sign in again.');
+        }
+        return null;
+      });
+      setSelectedRoleTypeState(null);
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'rms_access_token' && !e.newValue) {
+        setUser(null);
+        setSelectedRoleTypeState(null);
+      }
+    };
+
+    window.addEventListener('rms:auth-expired', handleSessionCleared);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('rms:auth-expired', handleSessionCleared);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [toastError]);
 
   const updateCurrentUserProfile = useCallback((partial: Partial<AuthUser>) => {
     setUser((prev) => {

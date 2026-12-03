@@ -84,6 +84,7 @@ apiClient.interceptors.response.use(
       if (!refreshToken) {
         isRefreshing = false;
         TokenStorage.clearAll();
+        TokenStorage.notifyAuthExpired();
         return Promise.reject(error);
       }
 
@@ -118,6 +119,7 @@ apiClient.interceptors.response.use(
       } catch (refreshErr) {
         processQueue(refreshErr, null);
         TokenStorage.clearAll();
+        TokenStorage.notifyAuthExpired();
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;
