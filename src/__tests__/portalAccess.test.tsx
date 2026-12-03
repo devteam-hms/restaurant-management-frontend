@@ -10,72 +10,73 @@ const mockToastError = vi.fn();
 const mockToastSuccess = vi.fn();
 
 vi.mock('@/context/ToastContext', () => ({
-  useToast: () => ({
-    error: mockToastError,
-    success: mockToastSuccess,
-    warning: vi.fn(),
-    info: vi.fn(),
-  }),
+    useToast: () => ({
+        error: mockToastError,
+        success: mockToastSuccess,
+        warning: vi.fn(),
+        info: vi.fn(),
+    }),
 }));
 
 const AuthProbe: React.FC = () => {
-  const { user, isAuthenticated, isLoading } = useAuth();
-  if (isLoading) return <div>loading</div>;
-  return (
-    <div>
-      <span data-testid="auth-state">{isAuthenticated ? 'authenticated' : 'unauthenticated'}</span>
-      <span data-testid="user-email">{user?.email || 'none'}</span>
-    </div>
-  );
+    const { user, isAuthenticated, isLoading } = useAuth();
+    if (isLoading) return <div>loading</div>;
+    return (
+        <div>
+            <span data-testid="auth-state">{isAuthenticated ? 'authenticated' : 'unauthenticated'}</span>
+            <span data-testid="user-email">{user?.email || 'none'}</span>
+        </div>
+    );
 };
 
 describe('Session synchronization and portal access', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    localStorage.clear();
-  });
-
-  it('clears React auth state immediately when TokenStorage.notifyAuthExpired fires', async () => {
-    TokenStorage.setAccessToken('jwt-token-123');
-    TokenStorage.setRefreshToken('refresh-token-123');
-    TokenStorage.setSelectedRoleType('admin');
-    TokenStorage.setUser({
-      id: 'user_1',
-      keycloak_id: 'kc_1',
-      email: 'owner@rms.com',
-      username: 'owner@rms.com',
-      name: 'Owner',
-      roles: ['OWNER'],
+    beforeEach(() => {
+        vi.clearAllMocks();
+        localStorage.clear();
     });
 
-    render(
-      <AuthProvider>
-        <AuthProbe />
-      </AuthProvider>
-    );
+    it('clears React auth state immediately when TokenStorage.notifyAuthExpired fires', async () => {
+        TokenStorage.setAccessToken('jwt-token-123');
+        TokenStorage.setRefreshToken('refresh-token-123');
+        TokenStorage.setSelectedRoleType('admin');
+        TokenStorage.setUser({
+            id: 'user_1',
+            keycloak_id: 'kc_1',
+            email: 'owner@rms.com',
+            username: 'owner@rms.com',
+            name: 'Owner',
+            roles: ['OWNER'],
+        });
 
-    expect(screen.getByTestId('auth-state').textContent).toBe('authenticated');
-    expect(screen.getByTestId('user-email').textContent).toBe('owner@rms.com');
+        render(
+            <AuthProvider>
+                <AuthProbe />
+            </AuthProvider>
+        );
 
-    await act(async () => {
-      TokenStorage.clearAll();
-      TokenStorage.notifyAuthExpired();
+        expect(screen.getByTestId('auth-state').textContent).toBe('authenticated');
+        expect(screen.getByTestId('user-email').textContent).toBe('owner@rms.com');
+
+        await act(async () => {
+            TokenStorage.clearAll();
+            TokenStorage.notifyAuthExpired();
+        });
+
+        expect(screen.getByTestId('auth-state').textContent).toBe('unauthenticated');
+        expect(screen.getByTestId('user-email').textContent).toBe('none');
+        expect(mockToastError).toHaveBeenCalledWith(
+            'Session Expired',
+            'Your session has expired. Please sign in again.'
+        );
     });
 
-    expect(screen.getByTestId('auth-state').textContent).toBe('unauthenticated');
-    expect(screen.getByTestId('user-email').textContent).toBe('none');
-    expect(mockToastError).toHaveBeenCalledWith(
-      'Session Expired',
-      'Your session has expired. Please sign in again.'
-    );
-  });
-
-  it('allows tenant admins and blocks CUSTOMER accounts from Admin Portal access', () => {
-    expect(isTenantAdmin(['OWNER'])).toBe(true);
-    expect(isTenantAdmin(['MANAGER'])).toBe(true);
-    expect(isTenantAdmin(['TENANT_ADMIN'])).toBe(true);
-    expect(isTenantAdmin(['CUSTOMER'])).toBe(false);
-    expect(isCustomerAuthorized(['CUSTOMER'])).toBe(true);
-    expect(isCustomerAuthorized(['OWNER'])).toBe(false);
-  });
+    it('allows tenant admins and blocks CUSTOMER accounts from Admin Portal access', () => {
+        expect(isTenantAdmin(['OWNER'])).toBe(true);
+        expect(isTenantAdmin(['MANAGER'])).toBe(true);
+        expect(isTenantAdmin(['TENANT_ADMIN'])).toBe(true);
+        expect(isTenantAdmin(['CUSTOMER'])).toBe(false);
+        expect(isCustomerAuthorized(['CUSTOMER'])).toBe(true);
+        expect(isCustomerAuthorized(['OWNER'])).toBe(false);
+    });
 });
+
