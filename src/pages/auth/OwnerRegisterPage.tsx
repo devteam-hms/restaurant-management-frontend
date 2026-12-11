@@ -108,6 +108,7 @@ export const OwnerRegisterPage: React.FC = () => {
         },
       };
 
+      console.log("Signup payload:", payload); // Debugging payload before sending
       const result = await authService.signupTenant(payload);
       setRegistrationSuccess(result);
       toast.success(
