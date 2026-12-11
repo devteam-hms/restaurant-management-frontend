@@ -613,18 +613,18 @@ export const AdminUsersPage: React.FC = () => {
 
         {/* User Management Table */}
         <div className="rounded-2xl border border-border bg-surface overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="w-full overflow-x-auto lg:overflow-x-hidden">
+            <table className="w-full table-auto text-left text-xs">
               <thead>
-                <tr className="border-b border-border/80 bg-surface-secondary/70 text-[11px] uppercase tracking-wider text-muted">
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">User Name</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Email Address</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Assigned Role</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Invitation Status</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Account Status</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Invited On</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Accepted On</th>
-                  <th className="px-4 py-3.5 font-medium text-right whitespace-nowrap">Actions</th>
+                <tr className="border-b border-border/80 bg-surface-secondary/70 text-[10.5px] uppercase tracking-wider text-muted">
+                  <th className="px-3 py-3 font-medium">User Name</th>
+                  <th className="px-3 py-3 font-medium">Email Address</th>
+                  <th className="px-2.5 py-3 font-medium">Role</th>
+                  <th className="px-2.5 py-3 font-medium">Invitation</th>
+                  <th className="px-2.5 py-3 font-medium">Status</th>
+                  <th className="px-2.5 py-3 font-medium hidden md:table-cell">Invited On</th>
+                  <th className="px-2.5 py-3 font-medium hidden xl:table-cell">Accepted On</th>
+                  <th className="px-3 py-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">
@@ -662,17 +662,19 @@ export const AdminUsersPage: React.FC = () => {
                     return (
                       <tr key={item.user_id || item.email} className="hover:bg-surface-secondary/40 transition-colors">
                         {/* User Name */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-medium text-xs shrink-0">
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-medium text-xs shrink-0">
                               {item.name ? item.name.charAt(0).toUpperCase() : 'U'}
                             </div>
-                            <div>
-                              <span className="font-medium text-foreground text-xs block">{item.name}</span>
+                            <div className="min-w-0">
+                              <span className="font-medium text-foreground text-xs block truncate max-w-[140px]" title={item.name}>
+                                {item.name}
+                              </span>
                               {item.branch_name && (
-                                <span className="text-[10px] text-muted flex items-center gap-1">
-                                  <Store className="w-2.5 h-2.5" />
-                                  {item.branch_name}
+                                <span className="text-[10px] text-muted flex items-center gap-1 truncate max-w-[140px]" title={item.branch_name}>
+                                  <Store className="w-2.5 h-2.5 shrink-0" />
+                                  <span className="truncate">{item.branch_name}</span>
                                 </span>
                               )}
                             </div>
@@ -680,15 +682,17 @@ export const AdminUsersPage: React.FC = () => {
                         </td>
 
                         {/* Email Address */}
-                        <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-foreground/80">
-                          {item.email}
+                        <td className="px-3 py-3 font-mono text-[11.5px] text-foreground/80">
+                          <span className="block truncate max-w-[175px] xl:max-w-[210px]" title={item.email}>
+                            {item.email}
+                          </span>
                         </td>
 
                         {/* Assigned Role */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">{renderRoleBadge(item.role)}</td>
+                        <td className="px-2.5 py-3 whitespace-nowrap">{renderRoleBadge(item.role)}</td>
 
                         {/* Invitation Status */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">
+                        <td className="px-2.5 py-3 whitespace-nowrap">
                           {renderInvitationStatusBadge(item.invitation_status)}
                           {item.resend_count > 0 && (
                             <span className="text-[10px] text-muted block mt-0.5">
@@ -698,36 +702,37 @@ export const AdminUsersPage: React.FC = () => {
                         </td>
 
                         {/* Account Status */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">
+                        <td className="px-2.5 py-3 whitespace-nowrap">
                           {renderAccountStatusBadge(item.account_status)}
                         </td>
 
                         {/* Invited On */}
-                        <td className="px-4 py-3.5 whitespace-nowrap text-muted text-[11px]">
+                        <td className="px-2.5 py-3 text-muted text-[11px] leading-tight hidden md:table-cell">
                           {item.invited_on ? formatDate(item.invited_on) : '—'}
                         </td>
 
                         {/* Accepted On */}
-                        <td className="px-4 py-3.5 whitespace-nowrap text-muted text-[11px]">
+                        <td className="px-2.5 py-3 text-muted text-[11px] leading-tight hidden xl:table-cell">
                           {item.accepted_on ? formatDate(item.accepted_on) : '—'}
                         </td>
 
                         {/* Actions */}
-                        <td className="px-4 py-3.5 whitespace-nowrap text-right">
-                          <div className="inline-flex items-center gap-1.5 justify-end">
+                        <td className="px-3 py-3 whitespace-nowrap text-right">
+                          <div className="inline-flex items-center gap-1 justify-end">
                             {/* View Details */}
                             <Button
                               variant="ghost"
                               size="sm"
                               className="h-7 px-2 text-xs text-muted hover:text-foreground"
                               title="View User Details & Activity"
+                              aria-label="View User Details"
                               onClick={() => {
                                 setSelectedUser(item);
                                 setDetailsModalOpen(true);
                               }}
                             >
                               <Eye className="w-3.5 h-3.5" />
-                              <span className="ml-1 hidden sm:inline">Details</span>
+                              <span className="ml-1 hidden 2xl:inline">Details</span>
                             </Button>
 
                             {/* Resend Invitation */}
@@ -737,11 +742,12 @@ export const AdminUsersPage: React.FC = () => {
                                 size="sm"
                                 className="h-7 px-2 text-xs text-primary border-primary/30 hover:bg-primary/10"
                                 title="Resend Invitation Email"
+                                aria-label="Resend Invitation"
                                 disabled={resendingId === item.invitation_id}
                                 onClick={() => handleResendInvitation(item.invitation_id!, item.email)}
                               >
                                 <Send className={`w-3 h-3 ${resendingId === item.invitation_id ? 'animate-spin' : ''}`} />
-                                <span className="ml-1 hidden sm:inline">Resend</span>
+                                <span className="ml-1 hidden 2xl:inline">Resend</span>
                               </Button>
                             )}
 
@@ -755,11 +761,12 @@ export const AdminUsersPage: React.FC = () => {
                                   : 'text-success/80 hover:text-success'
                                   }`}
                                 title={item.account_status === 'ACTIVE' ? 'Deactivate Account' : 'Activate Account'}
+                                aria-label={item.account_status === 'ACTIVE' ? 'Deactivate Account' : 'Activate Account'}
                                 disabled={togglingUserId === item.user_id}
                                 onClick={() => handleToggleUserStatus(item)}
                               >
                                 <UserX className="w-3.5 h-3.5" />
-                                <span className="ml-1 hidden sm:inline">
+                                <span className="ml-1 hidden 2xl:inline">
                                   {item.account_status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                                 </span>
                               </Button>
