@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Users,
   UserPlus,
@@ -32,6 +33,7 @@ import { Input } from '@/components/common/Input';
 import { Badge } from '@/components/common/Badge';
 import { CustomSelect } from '@/components/common/CustomSelect';
 import { userService } from '@/services/user.service';
+import { roleService } from '@/services/role.service';
 import { tenantService } from '@/services/tenant.service';
 import { apiClient } from '@/services/api';
 import { TokenStorage } from '@/lib/token-storage';
@@ -39,10 +41,12 @@ import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
 import { formatDate } from '@/lib/utils';
+import { buildPermissionLookup, getPermissionDisplayText } from '@/lib/rolePermissions';
 import { useAppDispatch } from '@/store/hooks';
 import { fetchBranches } from '@/store/slices/branchSlice';
 import { fetchRestaurants } from '@/store/slices/restaurantSlice';
 import { ManagedUserItem, UserSummaryStats } from '@/types/user';
+import { FeatureGroup, Role } from '@/types/role';
 import { RestaurantItem } from '@/types/restaurant';
 import { BranchItem } from '@/types/branch';
 
@@ -97,6 +101,10 @@ export const AdminUsersPage: React.FC = () => {
   // Restaurants & Branches for Invite Modal
   const [restaurants, setRestaurants] = useState<RestaurantItem[]>([]);
   const [branches, setBranches] = useState<BranchItem[]>([]);
+
+  // Dynamically fetched custom roles and features for tenant role filters and details
+  const [customRoles, setCustomRoles] = useState<Role[]>([]);
+  const [roleFeatures, setRoleFeatures] = useState<FeatureGroup[]>([]);
 
   // Resolve target tenant ID
   const getActiveTenantId = useCallback(async (): Promise<string> => {
@@ -209,8 +217,50 @@ export const AdminUsersPage: React.FC = () => {
 
   useEffect(() => {
     loadData();
-    loadLocations();
   }, [tenant?.tenant_id, page, selectedRole, selectedInvitationStatus, selectedAccountStatus]);
+
+  useEffect(() => {
+    loadLocations();
+  }, [tenant?.tenant_id]);
+
+  useEffect(() => {
+    let isMounted = true;
+    Promise.all([
+      roleService.getAllTenantRoles().catch(() => []),
+      roleService.getAllFeatures().catch(() => []),
+    ]).then(([fetchedRoles, fetchedFeatures]) => {
+      if (!isMounted) return;
+      setCustomRoles(fetchedRoles);
+      setRoleFeatures(fetchedFeatures);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [tenant?.tenant_id]);
+
+  const permissionLookup = useMemo(() => {
+    const roleMeta = customRoles.flatMap((r) => r.permissionDetails || []);
+    return buildPermissionLookup(roleFeatures, roleMeta);
+  }, [roleFeatures, customRoles]);
+
+  const roleFilterOptions = useMemo(() => {
+    const base = [
+      { value: '', label: 'All Roles' },
+      { value: 'MANAGER', label: 'Manager' },
+      { value: 'STAFF', label: 'Staff' },
+      { value: 'CUSTOMER', label: 'Customer' },
+      { value: 'OWNER', label: 'Owner' },
+    ];
+    const seen = new Set(base.map((o) => o.value.toUpperCase()));
+    customRoles.forEach((role) => {
+      const name = role.name.trim();
+      if (name && !seen.has(name.toUpperCase())) {
+        seen.add(name.toUpperCase());
+        base.push({ value: name, label: name });
+      }
+    });
+    return base;
+  }, [customRoles]);
 
   // Handle Search on enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -506,13 +556,7 @@ export const AdminUsersPage: React.FC = () => {
                 placeholder="All Roles"
                 className="min-w-[140px]"
                 menuClassName="min-w-[190px]"
-                options={[
-                  { value: '', label: 'All Roles' },
-                  { value: 'MANAGER', label: 'Manager' },
-                  { value: 'STAFF', label: 'Staff' },
-                  { value: 'CUSTOMER', label: 'Customer' },
-                  { value: 'OWNER', label: 'Owner' },
-                ]}
+                options={roleFilterOptions}
               />
 
               {/* Invitation Status filter */}
@@ -856,6 +900,33 @@ export const AdminUsersPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Matched Custom Role Permissions if any */}
+            {(() => {
+              const matchedRole = customRoles.find(
+                (r) => r.name.trim().toLowerCase() === (selectedUser.role || '').trim().toLowerCase()
+              );
+              if (!matchedRole) return null;
+              return (
+                <div className="p-3.5 rounded-xl border border-border bg-surface space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] uppercase tracking-wider text-muted font-medium">
+                      Custom Role Permissions ({matchedRole.permissions.length})
+                    </span>
+                    <Link to="/admin/roles" className="text-[11px] text-primary hover:underline">
+                      Manage Roles
+                    </Link>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {matchedRole.permissions.map((perm) => (
+                      <Badge key={perm} variant="gold" size="sm">
+                        {getPermissionDisplayText(perm, permissionLookup)}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Delivery Error Notice if failed */}
             {selectedUser.delivery_error && (
               <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-xs text-danger flex items-start gap-2.5">
@@ -1006,6 +1077,38 @@ export const AdminUsersPage: React.FC = () => {
               {inviteRole === 'STAFF' && 'Order placement, billing fulfillment, and kitchen status updates.'}
               {inviteRole === 'CUSTOMER' && 'Guest dining portal, digital ordering, and bill reviews.'}
             </p>
+            {customRoles.length > 0 && (
+              <div className="p-2.5 rounded-xl bg-surface-secondary/60 border border-border space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="uppercase tracking-wider text-muted font-medium">
+                    Tenant Custom Roles ({customRoles.length})
+                  </span>
+                  <Link
+                    to="/admin/roles"
+                    onClick={() => setInviteModalOpen(false)}
+                    className="text-primary hover:underline font-medium"
+                  >
+                    Manage in Roles
+                  </Link>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {customRoles.slice(0, 6).map((cr) => (
+                    <span
+                      key={cr.id}
+                      className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] bg-surface border border-border text-foreground/85"
+                    >
+                      {cr.name}
+                    </span>
+                  ))}
+                  {customRoles.length > 6 && (
+                    <span className="text-[10px] text-muted px-1">+{customRoles.length - 6} more</span>
+                  )}
+                </div>
+                <p className="text-[10px] text-muted">
+                  Invitations currently assign Keycloak-mapped roles (Manager, Staff, Customer).
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Optional Restaurant Selection */}

@@ -36,6 +36,9 @@ export enum PermissionEnum {
   UPDATE_BILL = "bill:update",
   CANCEL_BILL = "bill:cancel",
   MANAGE_TAX = "tax:manage",
+  CREATE_TAX_CONFIG = "tax:create",
+  UPDATE_TAX_CONFIG = "tax:update",
+  DELETE_TAX_CONFIG = "tax:delete",
   VIEW_TAX = "tax:view",
 }
 
