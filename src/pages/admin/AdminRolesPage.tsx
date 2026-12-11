@@ -1,75 +1,90 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  ShieldCheck,
-  Plus,
-  Search,
-  RotateCw,
-  Eye,
-  Pencil,
-  Trash2,
-  Check,
   AlertCircle,
-  Layers,
+  Check,
+  Eye,
   KeyRound,
-  X,
+  Layers,
   Lock,
+  Pencil,
+  Plus,
+  RotateCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
+import {
+  LocationHierarchyBar,
+  SelectedLocationContext,
+} from '@/components/admin/LocationHierarchyBar';
+import { RoleWizardModal } from '@/components/roles/RoleWizardModal';
 import { Card } from '@/components/common/Card';
 import { Button } from '@/components/common/Button';
 import { Badge } from '@/components/common/Badge';
 import { Modal } from '@/components/common/Modal';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
-import { Input } from '@/components/common/Input';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { useToast } from '@/context/ToastContext';
 import { roleService } from '@/services/role.service';
+import { userService } from '@/services/user.service';
 import {
   applyConfiguredServiceScope,
   buildPermissionLookup,
-  extractFeatureServices,
   getPermissionDisplayText,
+  toFriendlyPermissionText,
+  toFriendlyWorkAreaTitle,
 } from '@/lib/rolePermissions';
 import { formatDate } from '@/lib/utils';
 import { FeatureGroup, Role } from '@/types/role';
+import { TenantUser } from '@/types/user';
 
 export const AdminRolesPage: React.FC = () => {
   const { success, error: toastError } = useToast();
 
-  // Tenant Roles State
+  // Location context
+  const [selectedLocation, setSelectedLocation] = useState<SelectedLocationContext | null>(null);
+
+  // Roles & Employees State
   const [roles, setRoles] = useState<Role[]>([]);
+  const [employees, setEmployees] = useState<TenantUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Dynamic Features Catalog State (from GET /features)
+  // Dynamic Work Areas / Access Catalog from GET /features
   const [features, setFeatures] = useState<FeatureGroup[]>([]);
   const [featuresLoading, setFeaturesLoading] = useState(true);
   const [featuresError, setFeaturesError] = useState<string | null>(null);
-  const [selectedServiceFilter, setSelectedServiceFilter] = useState<string>('ALL');
-  const [activeFeatureKey, setActiveFeatureKey] = useState<string>('ALL');
 
-  // View Details Modal State
+  // View Role Details Modal State
   const [viewModalOpen, setViewModalOpen] = useState(false);
   const [viewingRole, setViewingRole] = useState<Role | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
 
-  // Create / Edit Modal State
-  const [formModalOpen, setFormModalOpen] = useState(false);
-  const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
+  // Inline Employee Role Assignment inside Details Modal
+  const [assignEmployeeId, setAssignEmployeeId] = useState('');
+  const [isAssigningEmployee, setIsAssigningEmployee] = useState(false);
+
+  // Guided Create / Edit Wizard Modal State
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardMode, setWizardMode] = useState<'create' | 'edit'>('create');
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
+  const [editingRoleUserType, setEditingRoleUserType] = useState<string>('TENANT_USER');
+  const [editingRolePermissionDetails, setEditingRolePermissionDetails] = useState<
+    Role['permissionDetails']
+  >([]);
+  const [wizardInitialName, setWizardInitialName] = useState('');
+  const [wizardInitialDescription, setWizardInitialDescription] = useState('');
+  const [wizardInitialPermissions, setWizardInitialPermissions] = useState<string[]>([]);
   const [isLoadingEditRole, setIsLoadingEditRole] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  // Form Fields
-  const [roleName, setRoleName] = useState('');
-  const [roleDescription, setRoleDescription] = useState('');
-  const [roleUserType, setRoleUserType] = useState<string>('TENANT_USER');
-  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
-  const [permissionSearch, setPermissionSearch] = useState('');
+  const [wizardError, setWizardError] = useState<string | null>(null);
 
   // Delete Confirmation State
   const [roleToDelete, setRoleToDelete] = useState<Role | null>(null);
@@ -82,9 +97,21 @@ export const AdminRolesPage: React.FC = () => {
       const fetched = await roleService.getAllFeatures({ forceRefresh });
       setFeatures(applyConfiguredServiceScope(fetched));
     } catch (err: any) {
-      setFeaturesError(err?.message || 'Unable to load feature permissions catalog.');
+      setFeaturesError(
+        err?.message || 'Unable to load available restaurant access options right now.'
+      );
     } finally {
       setFeaturesLoading(false);
+    }
+  }, []);
+
+  const loadEmployees = useCallback(async () => {
+    try {
+      const result = await userService.getAllTenantUsers(1, 50);
+      setEmployees(result.items || []);
+    } catch {
+      // Keep roles management functional even if employee summary list is temporarily unavailable
+      setEmployees([]);
     }
   }, []);
 
@@ -101,7 +128,7 @@ export const AdminRolesPage: React.FC = () => {
         const fetchedRoles = await roleService.getAllTenantRoles();
         setRoles(fetchedRoles);
       } catch (err: any) {
-        const message = err?.message || 'Unable to fetch tenant roles.';
+        const message = err?.message || 'Unable to fetch your job roles right now.';
         setLoadError(message);
         if (silent) {
           toastError('Refresh Failed', message);
@@ -115,16 +142,39 @@ export const AdminRolesPage: React.FC = () => {
   );
 
   useEffect(() => {
-    loadRoles();
+    loadRoles(false);
     loadFeatures(false);
-  }, [loadRoles, loadFeatures]);
+    loadEmployees();
+  }, [loadRoles, loadFeatures, loadEmployees]);
 
   const handleRefreshAll = () => {
     loadRoles(true);
     loadFeatures(true);
+    loadEmployees();
   };
 
-  // Lookup map from live /features response + any details attached on roles
+  // Refresh role & employee lists cleanly when restaurant or branch selection changes
+  const handleLocationChange = useCallback((loc: SelectedLocationContext) => {
+    setSelectedLocation((prev) => {
+      if (
+        prev &&
+        prev.restaurantId === loc.restaurantId &&
+        prev.branchId === loc.branchId &&
+        prev.restaurant?.restaurant_name === loc.restaurant?.restaurant_name &&
+        prev.branch?.branch_name === loc.branch?.branch_name
+      ) {
+        return prev;
+      }
+      return loc;
+    });
+  }, []);
+
+  const selectedLocationLabel = useMemo(() => {
+    if (!selectedLocation?.restaurant) return undefined;
+    const branchPart = selectedLocation.branch ? ` - ${selectedLocation.branch.branch_name}` : '';
+    return `${selectedLocation.restaurant.restaurant_name}${branchPart}`;
+  }, [selectedLocation]);
+
   const permissionLookup = useMemo(() => {
     const roleMeta = [
       ...(viewingRole?.permissionDetails || []),
@@ -133,19 +183,26 @@ export const AdminRolesPage: React.FC = () => {
     return buildPermissionLookup(features, roleMeta);
   }, [features, roles, viewingRole]);
 
-  const availableServices = useMemo(() => extractFeatureServices(features), [features]);
+  // Map roleId -> employees assigned to that role
+  const employeesByRoleId = useMemo(() => {
+    const map = new Map<string, TenantUser[]>();
+    employees.forEach((emp) => {
+      const roleId = emp.customRoleId;
+      if (!roleId) return;
+      const list = map.get(roleId) || [];
+      list.push(emp);
+      map.set(roleId, list);
+    });
+    return map;
+  }, [employees]);
 
-  const totalCatalogPermissions = useMemo(() => {
-    const ids = new Set<string>();
-    features.forEach((f) => f.permissions.forEach((p) => ids.add(p.id)));
-    return ids.size;
-  }, [features]);
-
-  const uniqueUsedPermissionsCount = useMemo(() => {
-    const used = new Set<string>();
-    roles.forEach((r) => r.permissions.forEach((p) => used.add(p)));
-    return used.size;
-  }, [roles]);
+  const totalAssignedEmployees = useMemo(() => {
+    let count = 0;
+    employeesByRoleId.forEach((list) => {
+      count += list.length;
+    });
+    return count;
+  }, [employeesByRoleId]);
 
   const filteredRoles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -154,238 +211,123 @@ export const AdminRolesPage: React.FC = () => {
       (role) =>
         role.name.toLowerCase().includes(q) ||
         role.description.toLowerCase().includes(q) ||
-        role.userType.toLowerCase().includes(q) ||
-        role.permissions.some((permId) => {
-          const desc = getPermissionDisplayText(permId, permissionLookup);
-          return permId.toLowerCase().includes(q) || desc.toLowerCase().includes(q);
-        })
+        role.permissions.some((permId) =>
+          getPermissionDisplayText(permId, permissionLookup).toLowerCase().includes(q)
+        ) ||
+        (employeesByRoleId.get(role.id) || []).some((emp) =>
+          emp.fullName.toLowerCase().includes(q)
+        )
     );
-  }, [roles, searchQuery, permissionLookup]);
+  }, [roles, searchQuery, permissionLookup, employeesByRoleId]);
 
-  // Features matching selected service filter inside the Create/Edit modal
-  const serviceFilteredFeatures = useMemo(() => {
-    if (selectedServiceFilter === 'ALL') return features;
-    return features.filter((f) => f.serviceName === selectedServiceFilter);
-  }, [features, selectedServiceFilter]);
+  const handleOpenCreateWizard = () => {
+    setWizardMode('create');
+    setEditingRoleId(null);
+    setEditingRoleUserType('TENANT_USER');
+    setEditingRolePermissionDetails([]);
+    setWizardInitialName('');
+    setWizardInitialDescription('');
+    setWizardInitialPermissions([]);
+    setWizardError(null);
+    setWizardOpen(true);
+    if (features.length === 0 && !featuresLoading) {
+      loadFeatures(false);
+    }
+  };
 
-  // Features matching selected feature tab + permission search query
-  const visibleFeaturesInForm = useMemo(() => {
-    const q = permissionSearch.trim().toLowerCase();
-    const byFeatureTab =
-      activeFeatureKey === 'ALL'
-        ? serviceFilteredFeatures
-        : serviceFilteredFeatures.filter((f) => f.featureKey === activeFeatureKey);
+  const handleOpenEditWizard = async (role: Role) => {
+    setWizardMode('edit');
+    setEditingRoleId(role.id);
+    setEditingRoleUserType(role.userType || 'TENANT_USER');
+    setEditingRolePermissionDetails(role.permissionDetails || []);
+    setWizardInitialName(role.name);
+    setWizardInitialDescription(role.description);
+    setWizardInitialPermissions(role.permissions || []);
+    setWizardError(null);
+    setIsLoadingEditRole(true);
+    setWizardOpen(true);
 
-    if (!q) return byFeatureTab;
+    try {
+      const freshRole = await roleService.getRoleById(role.id);
+      setEditingRoleUserType(freshRole.userType || 'TENANT_USER');
+      setEditingRolePermissionDetails(freshRole.permissionDetails || []);
+      setWizardInitialName(freshRole.name);
+      setWizardInitialDescription(freshRole.description || '');
+      setWizardInitialPermissions(freshRole.permissions || []);
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to load role details for editing.';
+      setWizardError(msg);
+      toastError('Role Load Failed', msg);
+    } finally {
+      setIsLoadingEditRole(false);
+    }
+  };
 
-    return byFeatureTab
-      .map((feature) => {
-        const featureMatches =
-          feature.featureDisplayName.toLowerCase().includes(q) ||
-          feature.featureKey.toLowerCase().includes(q) ||
-          feature.serviceName.toLowerCase().includes(q);
-
-        return {
-          ...feature,
-          permissions: featureMatches
-            ? feature.permissions
-            : feature.permissions.filter(
-                (p) =>
-                  p.id.toLowerCase().includes(q) ||
-                  p.description.toLowerCase().includes(q)
-              ),
-        };
-      })
-      .filter((feature) => feature.permissions.length > 0);
-  }, [serviceFilteredFeatures, activeFeatureKey, permissionSearch]);
-
-  // View Role via GET /roles/?id={roleId}
-  const handleOpenViewModal = async (role: Role) => {
+  const handleOpenDetailsModal = async (role: Role) => {
+    setViewModalOpen(true);
     setViewingRole(role);
     setDetailsError(null);
-    setViewModalOpen(true);
+    setAssignEmployeeId('');
     setIsLoadingDetails(true);
 
     try {
       const freshRole = await roleService.getRoleById(role.id);
       setViewingRole(freshRole);
     } catch (err: any) {
-      setDetailsError(err?.message || 'Unable to load role details.');
+      setDetailsError(err?.message || 'Could not load complete job role details.');
     } finally {
       setIsLoadingDetails(false);
     }
   };
 
-  // Open Create Role Modal (reuses cached /features catalog unless failed)
-  const handleOpenCreateModal = () => {
-    setFormMode('create');
-    setEditingRoleId(null);
-    setRoleName('');
-    setRoleDescription('');
-    setRoleUserType('TENANT_USER');
-    setSelectedPermissions([]);
-    setPermissionSearch('');
-    setActiveFeatureKey('ALL');
-    setFormError(null);
-    setIsLoadingEditRole(false);
-    setFormModalOpen(true);
-
-    if (features.length === 0 && !featuresLoading) {
-      loadFeatures(false);
-    }
-  };
-
-  // Open Edit Role Modal via GET /roles/?id={roleId}
-  const handleOpenEditModal = async (role: Role) => {
-    setFormMode('edit');
-    setEditingRoleId(role.id);
-    setRoleName(role.name);
-    setRoleDescription(role.description);
-    setRoleUserType(role.userType || 'TENANT_USER');
-    setSelectedPermissions(role.permissions || []);
-    setPermissionSearch('');
-    setActiveFeatureKey('ALL');
-    setFormError(null);
-    setFormModalOpen(true);
-    setIsLoadingEditRole(true);
-
-    if (features.length === 0 && !featuresLoading) {
-      loadFeatures(false);
-    }
-
-    try {
-      const freshRole = await roleService.getRoleById(role.id);
-      setRoleName(freshRole.name);
-      setRoleDescription(freshRole.description);
-      setRoleUserType(freshRole.userType || 'TENANT_USER');
-      setSelectedPermissions(freshRole.permissions || []);
-    } catch (err: any) {
-      const message = err?.message || 'Failed to load latest role details for editing.';
-      setFormError(message);
-      toastError('Unable to Load Role', message);
-    } finally {
-      setIsLoadingEditRole(false);
-    }
-  };
-
-  const togglePermission = (permissionId: string) => {
-    setSelectedPermissions((prev) =>
-      prev.includes(permissionId)
-        ? prev.filter((item) => item !== permissionId)
-        : [...prev, permissionId]
-    );
-  };
-
-  const toggleFeaturePermissions = (permissionIds: string[]) => {
-    if (permissionIds.length === 0) return;
-    const allSelected = permissionIds.every((id) => selectedPermissions.includes(id));
-    if (allSelected) {
-      setSelectedPermissions((prev) => prev.filter((id) => !permissionIds.includes(id)));
-    } else {
-      setSelectedPermissions((prev) => Array.from(new Set([...prev, ...permissionIds])));
-    }
-  };
-
-  const handleSelectAllVisiblePermissions = () => {
-    const visibleIds = visibleFeaturesInForm.flatMap((f) => f.permissions.map((p) => p.id));
-    if (visibleIds.length === 0) return;
-    setSelectedPermissions((prev) => Array.from(new Set([...prev, ...visibleIds])));
-  };
-
-  const handleClearVisibleOrAllPermissions = () => {
-    if (activeFeatureKey === 'ALL' && !permissionSearch.trim() && selectedServiceFilter === 'ALL') {
-      setSelectedPermissions([]);
-      return;
-    }
-    const visibleSet = new Set(
-      visibleFeaturesInForm.flatMap((f) => f.permissions.map((p) => p.id))
-    );
-    setSelectedPermissions((prev) => prev.filter((id) => !visibleSet.has(id)));
-  };
-
-  // Submit Create or Edit Role
-  const handleSubmitRole = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-
-    const trimmedName = roleName.trim();
-    const trimmedDescription = roleDescription.trim();
-
-    if (!trimmedName) {
-      const msg = 'Role name is required.';
-      setFormError(msg);
-      toastError('Validation Error', msg);
-      return;
-    }
-
-    if (trimmedName.length < 2) {
-      const msg = 'Role name must be at least 2 characters long.';
-      setFormError(msg);
-      toastError('Validation Error', msg);
-      return;
-    }
-
-    const duplicate = roles.find(
-      (r) =>
-        r.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
-        (formMode === 'create' || r.id !== editingRoleId)
-    );
-    if (duplicate) {
-      const msg = `A role named "${trimmedName}" already exists in your tenant.`;
-      setFormError(msg);
-      toastError('Duplicate Role Name', msg);
-      return;
-    }
-
-    if (selectedPermissions.length === 0) {
-      const msg = 'Please select at least one permission for this role.';
-      setFormError(msg);
-      toastError('Permissions Required', msg);
-      return;
-    }
-
+  const handleWizardSubmit = async (values: {
+    name: string;
+    description: string;
+    permissions: string[];
+  }) => {
+    setWizardError(null);
     setIsSubmitting(true);
+
     try {
-      if (formMode === 'create') {
+      if (wizardMode === 'create') {
         await roleService.createRole({
-          name: trimmedName,
-          description: trimmedDescription,
+          name: values.name,
+          description: values.description,
           userType: 'TENANT_USER',
-          permissions: selectedPermissions,
+          permissions: values.permissions,
         });
         success(
-          'Custom Role Created',
-          `Role "${trimmedName}" was created with ${selectedPermissions.length} permission(s).`
+          'Job Role Saved',
+          `"${values.name}" is ready with ${values.permissions.length} access option(s) and can now be assigned to employees.`
         );
       } else if (editingRoleId) {
         await roleService.updateRole(editingRoleId, {
-          name: trimmedName,
-          description: trimmedDescription,
-          userType: roleUserType || 'TENANT_USER',
-          permissions: selectedPermissions,
+          name: values.name,
+          description: values.description,
+          userType: editingRoleUserType || 'TENANT_USER',
+          permissions: values.permissions,
         });
-        success('Custom Role Updated', `Role "${trimmedName}" has been updated successfully.`);
+        success('Job Role Updated', `"${values.name}" has been updated.`);
       }
 
-      setFormModalOpen(false);
+      setWizardOpen(false);
       await loadRoles(true);
     } catch (err: any) {
-      const msg = err?.message || 'Unable to save custom role.';
-      setFormError(msg);
-      toastError(formMode === 'create' ? 'Role Creation Failed' : 'Role Update Failed', msg);
+      const msg = err?.message || 'Unable to save job role.';
+      setWizardError(msg);
+      toastError(wizardMode === 'create' ? 'Could Not Create Role' : 'Could Not Update Role', msg);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Delete Role via DELETE /roles/tenant/{roleId}
   const handleConfirmDelete = async () => {
     if (!roleToDelete) return;
     setIsDeleting(true);
 
     try {
       await roleService.deleteRole(roleToDelete.id);
-      success('Role Deleted', `Role "${roleToDelete.name}" has been deleted.`);
+      success('Job Role Deleted', `"${roleToDelete.name}" has been removed.`);
       if (viewingRole?.id === roleToDelete.id) {
         setViewModalOpen(false);
         setViewingRole(null);
@@ -393,17 +335,57 @@ export const AdminRolesPage: React.FC = () => {
       setRoleToDelete(null);
       await loadRoles(true);
     } catch (err: any) {
-      toastError('Delete Failed', err?.message || 'Could not delete the selected role.');
+      toastError('Delete Failed', err?.message || 'Could not delete the selected job role.');
     } finally {
       setIsDeleting(false);
     }
   };
 
+  const handleAssignEmployeeToViewedRole = async () => {
+    if (!viewingRole || !assignEmployeeId) return;
+    setIsAssigningEmployee(true);
+    try {
+      await userService.updateTenantUser(assignEmployeeId, {
+        customRoleId: viewingRole.id,
+      });
+      const assignedEmp = employees.find((e) => e.id === assignEmployeeId);
+      success(
+        'Employee Assigned',
+        `${assignedEmp?.fullName || 'Employee'} now has the "${viewingRole.name}" job role.`
+      );
+      setAssignEmployeeId('');
+      await loadEmployees();
+    } catch (err: any) {
+      toastError('Assignment Failed', err?.message || 'Could not assign employee to this role.');
+    } finally {
+      setIsAssigningEmployee(false);
+    }
+  };
+
+  const groupedViewingAccess = useMemo(() => {
+    if (!viewingRole) return [];
+    const groups = new Map<string, string[]>();
+    viewingRole.permissions.forEach((permId) => {
+      const meta = permissionLookup.get(permId);
+      const areaTitle = toFriendlyWorkAreaTitle(meta?.featureDisplayName, meta?.featureKey);
+      const label = toFriendlyPermissionText(meta?.description, permId);
+      const list = groups.get(areaTitle) || [];
+      list.push(label);
+      groups.set(areaTitle, list);
+    });
+    return Array.from(groups.entries());
+  }, [viewingRole, permissionLookup]);
+
+  const unassignedToViewedRoleEmployees = useMemo(() => {
+    if (!viewingRole) return [];
+    return employees.filter((e) => e.customRoleId !== viewingRole.id);
+  }, [employees, viewingRole]);
+
   return (
     <div className="space-y-8 pb-12">
       <AdminTopbar
         title="Roles & Permissions"
-        subtitle="Define custom tenant roles and dynamically assign fine-grained permissions from the backend feature catalog."
+        subtitle="Create custom job roles for your restaurant team and choose exactly what employees can access."
         actions={
           <div className="flex items-center gap-3">
             <Button
@@ -419,7 +401,7 @@ export const AdminRolesPage: React.FC = () => {
             <Button
               variant="primary"
               size="sm"
-              onClick={handleOpenCreateModal}
+              onClick={handleOpenCreateWizard}
               className="gap-1.5 shadow-gold-glow"
             >
               <Plus className="w-4 h-4" />
@@ -430,33 +412,41 @@ export const AdminRolesPage: React.FC = () => {
       />
 
       <div className="px-4 sm:px-6 lg:px-8 space-y-6">
-        {/* KPI Strip */}
+        {/* Restaurant & Branch Location Context */}
+        <LocationHierarchyBar
+          subtitle="Choose restaurant and branch context while organizing your team job roles"
+          onChange={handleLocationChange}
+        />
+
+        {/* Summary Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Card elevation="glass" className="p-4 space-y-2">
             <div className="flex items-center justify-between text-muted">
-              <span className="text-[11px] uppercase tracking-wider font-medium">Tenant Roles</span>
+              <span className="text-[11px] uppercase tracking-wider font-medium">Job Roles</span>
               <ShieldCheck className="w-4 h-4 text-primary" />
             </div>
             <div className="font-serif text-2xl sm:text-3xl font-medium text-foreground">
               {isLoading ? '—' : roles.length}
             </div>
-            <p className="text-[10px] text-muted">Active custom roles in this tenant</p>
+            <p className="text-[10px] text-muted">Custom roles configured for your organization</p>
           </Card>
 
           <Card elevation="glass" className="p-4 space-y-2">
             <div className="flex items-center justify-between text-muted">
-              <span className="text-[11px] uppercase tracking-wider font-medium">Assigned Permissions</span>
-              <KeyRound className="w-4 h-4 text-warning" />
+              <span className="text-[11px] uppercase tracking-wider font-medium">
+                Assigned Team Members
+              </span>
+              <Users className="w-4 h-4 text-warning" />
             </div>
             <div className="font-serif text-2xl sm:text-3xl font-medium text-warning">
-              {isLoading ? '—' : uniqueUsedPermissionsCount}
+              {isLoading ? '—' : totalAssignedEmployees}
             </div>
-            <p className="text-[10px] text-muted">Distinct permission IDs granted across roles</p>
+            <p className="text-[10px] text-muted">Employees linked to custom job roles</p>
           </Card>
 
           <Card elevation="glass" className="p-4 space-y-2">
             <div className="flex items-center justify-between text-muted">
-              <span className="text-[11px] uppercase tracking-wider font-medium">Available Features</span>
+              <span className="text-[11px] uppercase tracking-wider font-medium">Work Areas</span>
               <Layers className="w-4 h-4 text-success" />
             </div>
             <div className="font-serif text-2xl sm:text-3xl font-medium text-success">
@@ -464,8 +454,8 @@ export const AdminRolesPage: React.FC = () => {
             </div>
             <p className="text-[10px] text-muted">
               {featuresLoading
-                ? 'Loading feature catalog...'
-                : `${totalCatalogPermissions} backend permissions across ${availableServices.length || 0} service(s)`}
+                ? 'Loading restaurant work areas...'
+                : 'Restaurant operations ready for role customization'}
             </p>
           </Card>
         </div>
@@ -477,17 +467,17 @@ export const AdminRolesPage: React.FC = () => {
               <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search roles by name, description, or permission..."
+                placeholder="Search job roles by name, employee, or access..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-9 pr-4 py-2 bg-surface-secondary border border-border rounded-2xl text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-primary/60 transition-colors"
               />
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-muted">
+            <div className="flex items-center gap-3 text-xs text-muted">
               <span>
                 Showing <strong className="text-foreground">{filteredRoles.length}</strong> of{' '}
-                <strong className="text-foreground">{roles.length}</strong> roles
+                <strong className="text-foreground">{roles.length}</strong> job roles
               </span>
               {searchQuery && (
                 <Button
@@ -500,6 +490,13 @@ export const AdminRolesPage: React.FC = () => {
                   Clear
                 </Button>
               )}
+              <Link
+                to="/admin/users"
+                className="inline-flex items-center gap-1.5 text-primary hover:underline font-medium"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Team Management</span>
+              </Link>
             </div>
           </div>
         </Card>
@@ -520,47 +517,37 @@ export const AdminRolesPage: React.FC = () => {
                 <div className="flex flex-wrap gap-1.5">
                   <LoadingSkeleton className="h-5 w-20 rounded-full" />
                   <LoadingSkeleton className="h-5 w-24 rounded-full" />
-                  <LoadingSkeleton className="h-5 w-16 rounded-full" />
-                </div>
-                <div className="pt-2 flex justify-end gap-2">
-                  <LoadingSkeleton className="h-8 w-16" />
-                  <LoadingSkeleton className="h-8 w-16" />
-                  <LoadingSkeleton className="h-8 w-16" />
                 </div>
               </Card>
             ))}
           </div>
         ) : loadError ? (
-          /* Error State */
           <Card elevation="glass" className="p-8 text-center space-y-4 border-danger/30 bg-danger/5">
             <div className="w-12 h-12 rounded-2xl bg-danger/15 border border-danger/30 text-danger flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>
             <div className="space-y-1 max-w-lg mx-auto">
-              <h3 className="font-serif text-xl text-foreground">Unable to Load Custom Roles</h3>
+              <h3 className="font-serif text-xl text-foreground">Unable to Load Job Roles</h3>
               <p className="text-xs text-muted leading-relaxed">{loadError}</p>
             </div>
-            <div className="flex items-center justify-center gap-3">
-              <Button variant="primary" size="sm" onClick={() => loadRoles()} className="gap-1.5">
-                <RotateCw className="w-3.5 h-3.5" />
-                <span>Retry</span>
-              </Button>
-            </div>
+            <Button variant="primary" size="sm" onClick={() => loadRoles(false)} className="gap-1.5">
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </Button>
           </Card>
         ) : filteredRoles.length === 0 ? (
-          /* Empty State */
           <Card elevation="glass" className="p-12 text-center space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/25 text-primary flex items-center justify-center mx-auto">
               <ShieldCheck className="w-7 h-7" />
             </div>
             <div className="space-y-1.5 max-w-md mx-auto">
               <h3 className="font-serif text-2xl text-foreground font-normal">
-                {roles.length === 0 ? 'No Custom Roles Yet' : 'No Matching Roles Found'}
+                {roles.length === 0 ? 'No Custom Job Roles Yet' : 'No Matching Job Roles'}
               </h3>
               <p className="text-xs text-muted leading-relaxed">
                 {roles.length === 0
-                  ? 'Create tailored tenant roles with dynamic backend permissions for your team.'
-                  : 'Try adjusting your search keywords or clear the filter to view all tenant roles.'}
+                  ? 'Create clear job roles for your restaurant team such as Kitchen Supervisor, Billing Manager, or Cashier.'
+                  : 'Try adjusting your search keywords to view all available job roles.'}
               </p>
             </div>
             <div className="flex justify-center gap-3 pt-1">
@@ -568,11 +555,11 @@ export const AdminRolesPage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={handleOpenCreateModal}
+                  onClick={handleOpenCreateWizard}
                   className="gap-1.5 shadow-gold-glow"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Create First Custom Role</span>
+                  <span>Create First Job Role</span>
                 </Button>
               ) : (
                 <Button variant="outline" size="sm" onClick={() => setSearchQuery('')}>
@@ -582,11 +569,11 @@ export const AdminRolesPage: React.FC = () => {
             </div>
           </Card>
         ) : (
-          /* Role Cards Grid */
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             {filteredRoles.map((role) => {
-              const displayedPerms = role.permissions.slice(0, 6);
-              const overflowCount = Math.max(0, role.permissions.length - displayedPerms.length);
+              const assignedEmployees = employeesByRoleId.get(role.id) || [];
+              const displayedAccess = role.permissions.slice(0, 5);
+              const overflowCount = Math.max(0, role.permissions.length - displayedAccess.length);
 
               return (
                 <Card
@@ -603,42 +590,40 @@ export const AdminRolesPage: React.FC = () => {
                           </h3>
                           {role.isSystem && (
                             <Badge variant="outline" size="sm" className="gap-1">
-                              <Lock className="w-3 h-3" /> System
+                              <Lock className="w-3 h-3" /> Default
                             </Badge>
                           )}
                         </div>
-                        <p className="font-mono text-[10px] text-muted mt-0.5 truncate" title={role.id}>
-                          ID: {role.id}
-                        </p>
                       </div>
 
                       <Badge variant="gold" size="sm" className="shrink-0">
-                        {role.userType || 'TENANT_USER'}
+                        {assignedEmployees.length}{' '}
+                        {assignedEmployees.length === 1 ? 'Employee' : 'Employees'}
                       </Badge>
                     </div>
 
                     <p className="text-xs text-muted leading-relaxed min-h-[2.25rem] line-clamp-2">
-                      {role.description || 'No description provided for this role.'}
+                      {role.description || 'Custom job role configured for your restaurant team.'}
                     </p>
 
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="uppercase tracking-wider text-muted font-medium">
-                          Permissions
+                          Allowed Access
                         </span>
-                        <span className="font-mono text-primary font-semibold">
-                          {role.permissions.length}
+                        <span className="text-primary font-semibold flex items-center gap-1">
+                          <KeyRound className="w-3 h-3" />
+                          {role.permissions.length} options
                         </span>
                       </div>
 
                       {role.permissions.length === 0 ? (
-                        <p className="text-[11px] italic text-muted">No permissions assigned.</p>
+                        <p className="text-[11px] italic text-muted">No access options chosen.</p>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
-                          {displayedPerms.map((permId) => (
+                          {displayedAccess.map((permId) => (
                             <span
                               key={permId}
-                              title={permId}
                               className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] bg-surface-secondary border border-border text-foreground/90"
                             >
                               {getPermissionDisplayText(permId, permissionLookup)}
@@ -652,37 +637,77 @@ export const AdminRolesPage: React.FC = () => {
                         </div>
                       )}
                     </div>
+
+                    {assignedEmployees.length > 0 && (
+                      <div className="pt-2 border-t border-border/60">
+                        <span className="text-[10px] uppercase tracking-wider text-muted font-medium block mb-1">
+                          Assigned Team
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {assignedEmployees.slice(0, 3).map((emp) => (
+                            <span
+                              key={emp.id}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-surface-secondary text-foreground"
+                            >
+                              {emp.fullName}
+                            </span>
+                          ))}
+                          {assignedEmployees.length > 3 && (
+                            <span className="text-[11px] text-muted self-center">
+                              +{assignedEmployees.length - 3} more
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Card Footer Actions */}
-                  <div className="pt-3 border-t border-border/60 flex items-center justify-end gap-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleOpenViewModal(role)}
-                      className="h-8 px-2.5 text-xs"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>View</span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleOpenEditModal(role)}
-                      className="h-8 px-2.5 text-xs"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Edit</span>
-                    </Button>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      onClick={() => setRoleToDelete(role)}
-                      className="h-8 px-2.5 text-xs"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
-                    </Button>
+                  <div className="pt-3 border-t border-border flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-muted">
+                      {role.updatedAt
+                        ? `Updated ${formatDate(role.updatedAt)}`
+                        : role.createdAt
+                          ? `Created ${formatDate(role.createdAt)}`
+                          : 'Ready to assign'}
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleOpenDetailsModal(role)}
+                        className="px-2.5 text-xs gap-1"
+                        title="View job role details"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleOpenEditWizard(role)}
+                        className="px-2.5 text-xs gap-1"
+                        title="Edit job role"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="sm"
+                        onClick={() => setRoleToDelete(role)}
+                        className="px-2.5 text-xs gap-1"
+                        title="Delete job role"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </Button>
+                    </div>
                   </div>
                 </Card>
               );
@@ -691,492 +716,200 @@ export const AdminRolesPage: React.FC = () => {
         )}
       </div>
 
-      {/* -------------------- VIEW ROLE DETAILS MODAL -------------------- */}
+      {/* Role Details & Quick Employee Assignment Modal */}
       <Modal
         isOpen={viewModalOpen}
-        onClose={() => setViewModalOpen(false)}
-        title={viewingRole?.name || 'Role Details'}
-        subtitle="Full permission breakdown and role metadata fetched dynamically from the server."
+        onClose={() => {
+          setViewModalOpen(false);
+          setViewingRole(null);
+          setDetailsError(null);
+        }}
+        title={viewingRole ? viewingRole.name : 'Job Role Details'}
+        subtitle="See what employees in this role can access and who is assigned to it."
         maxWidth="lg"
       >
-        {isLoadingDetails && !viewingRole ? (
-          <div className="space-y-4">
+        {isLoadingDetails ? (
+          <div className="space-y-4 py-4">
+            <LoadingSkeleton className="h-6 w-48" />
             <LoadingSkeleton className="h-16 w-full" />
             <LoadingSkeleton className="h-32 w-full" />
           </div>
         ) : viewingRole ? (
-          <div className="space-y-5 pt-1">
-            {isLoadingDetails && (
-              <div className="text-[11px] text-primary flex items-center gap-2">
-                <RotateCw className="w-3.5 h-3.5 animate-spin" />
-                <span>Refreshing role details...</span>
-              </div>
-            )}
-
+          <div className="space-y-5">
             {detailsError && (
-              <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-danger text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-xs text-danger flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{detailsError}</span>
               </div>
             )}
 
-            <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="p-4 rounded-xl bg-surface-secondary/50 border border-border space-y-2">
+              <div className="flex items-start justify-between gap-3">
                 <div>
                   <h4 className="font-serif text-xl text-foreground">{viewingRole.name}</h4>
-                  <p className="font-mono text-[11px] text-muted mt-0.5">{viewingRole.id}</p>
+                  <p className="text-xs text-muted mt-1 leading-relaxed">
+                    {viewingRole.description || 'No description provided for this job role.'}
+                  </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="gold">{viewingRole.userType || 'TENANT_USER'}</Badge>
-                  {viewingRole.isSystem && <Badge variant="outline">System</Badge>}
-                </div>
+                <Badge variant="gold" size="sm">
+                  {viewingRole.permissions.length} access option
+                  {viewingRole.permissions.length === 1 ? '' : 's'}
+                </Badge>
               </div>
-              <p className="text-xs text-foreground/90 leading-relaxed">
-                {viewingRole.description || 'No description provided.'}
-              </p>
-              {(viewingRole.createdAt || viewingRole.updatedAt) && (
-                <div className="flex flex-wrap gap-4 pt-2 border-t border-border/60 text-[11px] text-muted">
-                  {viewingRole.createdAt && (
-                    <span>Created: {formatDate(viewingRole.createdAt)}</span>
-                  )}
-                  {viewingRole.updatedAt && (
-                    <span>Updated: {formatDate(viewingRole.updatedAt)}</span>
-                  )}
-                </div>
-              )}
             </div>
 
-            <div className="space-y-2.5">
+            {/* Assigned Employees & Quick Assign */}
+            <div className="p-4 rounded-xl bg-surface-secondary/30 border border-border space-y-3">
               <div className="flex items-center justify-between">
-                <h5 className="text-xs uppercase tracking-wider font-semibold text-foreground">
-                  Assigned Permissions ({viewingRole.permissions.length})
-                </h5>
+                <span className="text-xs uppercase tracking-wider font-medium text-foreground">
+                  Assigned Employees ({(employeesByRoleId.get(viewingRole.id) || []).length})
+                </span>
+                <Link to="/admin/users" className="text-xs text-primary hover:underline">
+                  Manage in Team Management
+                </Link>
               </div>
 
-              {viewingRole.permissions.length === 0 ? (
-                <p className="text-xs text-muted italic p-4 rounded-xl border border-border bg-surface-secondary/40 text-center">
-                  This role does not currently have any assigned permissions.
+              {(employeesByRoleId.get(viewingRole.id) || []).length === 0 ? (
+                <p className="text-xs text-muted">
+                  No employees are currently assigned to this job role.
                 </p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-                  {viewingRole.permissions.map((permId) => {
-                    const meta = permissionLookup.get(permId);
-                    return (
-                      <div
-                        key={permId}
-                        className="flex flex-col gap-0.5 px-3 py-2 rounded-xl border border-border bg-surface-secondary/50"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-foreground truncate">
-                            {meta?.description || permId}
-                          </span>
-                          <span className="font-mono text-[10px] text-primary shrink-0">{permId}</span>
-                        </div>
-                        {meta?.featureDisplayName && (
-                          <span className="text-[10px] text-muted truncate">
-                            {meta.featureDisplayName}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
+                <div className="flex flex-wrap gap-2">
+                  {(employeesByRoleId.get(viewingRole.id) || []).map((emp) => (
+                    <span
+                      key={emp.id}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs bg-surface border border-border text-foreground"
+                    >
+                      <span>{emp.fullName}</span>
+                      <span className="text-muted text-[11px]">({emp.email})</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {unassignedToViewedRoleEmployees.length > 0 && (
+                <div className="pt-2 border-t border-border/60 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <select
+                    value={assignEmployeeId}
+                    onChange={(e) => setAssignEmployeeId(e.target.value)}
+                    aria-label="Select employee to assign role"
+                    className="flex-1 px-3 py-2 bg-surface border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary/60"
+                  >
+                    <option value="">Assign another employee to this role...</option>
+                    {unassignedToViewedRoleEmployees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.fullName} ({emp.email})
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAssignEmployeeToViewedRole}
+                    disabled={!assignEmployeeId || isAssigningEmployee}
+                    className="gap-1.5 shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>{isAssigningEmployee ? 'Assigning...' : 'Assign Role'}</span>
+                  </Button>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
+            {/* Grouped Allowed Access */}
+            <div className="space-y-2.5">
+              <h4 className="text-xs uppercase tracking-wider font-medium text-muted">
+                Included Access by Work Area
+              </h4>
+
+              {groupedViewingAccess.length === 0 ? (
+                <div className="p-4 rounded-xl bg-surface-secondary/30 border border-border text-xs text-muted">
+                  This job role has no access options selected yet.
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                  {groupedViewingAccess.map(([areaTitle, items]) => (
+                    <div
+                      key={areaTitle}
+                      className="p-3 rounded-xl bg-surface-secondary/30 border border-border space-y-1.5"
+                    >
+                      <p className="text-xs font-medium text-foreground">{areaTitle}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {items.map((text, idx) => (
+                          <span
+                            key={`${areaTitle}-${idx}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-border text-xs text-foreground"
+                          >
+                            <Check className="w-3 h-3 text-success shrink-0" />
+                            <span>{text}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-border">
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => {
                   const target = viewingRole;
                   setViewModalOpen(false);
-                  handleOpenEditModal(target);
+                  handleOpenEditWizard(target);
                 }}
                 className="gap-1.5"
               >
                 <Pencil className="w-3.5 h-3.5" />
-                <span>Edit Role</span>
+                <span>Edit Job Role</span>
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => setViewModalOpen(false)}>
-                Close
+              <Button type="button" variant="primary" size="sm" onClick={() => setViewModalOpen(false)}>
+                Done
               </Button>
             </div>
           </div>
         ) : null}
       </Modal>
 
-      {/* -------------------- CREATE / EDIT ROLE MODAL -------------------- */}
-      <Modal
-        isOpen={formModalOpen}
-        onClose={() => !isSubmitting && setFormModalOpen(false)}
-        title={formMode === 'create' ? 'Create Custom Role' : 'Edit Custom Role'}
-        subtitle={
-          formMode === 'create'
-            ? 'Configure role details and select permissions dynamically from backend features.'
-            : 'Update role metadata and adjust assigned feature permissions.'
-        }
-        maxWidth="2xl"
-      >
-        {isLoadingEditRole ? (
-          <div className="space-y-4 py-4">
-            <LoadingSkeleton className="h-10 w-full" />
-            <LoadingSkeleton className="h-20 w-full" />
-            <LoadingSkeleton className="h-48 w-full" />
-          </div>
-        ) : (
-          <form onSubmit={handleSubmitRole} className="space-y-6 pt-1">
-            {formError && (
-              <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-danger text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{formError}</span>
-              </div>
-            )}
+      {/* Guided 3-Step Role Creation & Editing Wizard */}
+      <RoleWizardModal
+        isOpen={wizardOpen}
+        onClose={() => {
+          setWizardOpen(false);
+          setWizardError(null);
+        }}
+        mode={wizardMode}
+        isLoadingRole={isLoadingEditRole}
+        isSubmitting={isSubmitting}
+        error={wizardError}
+        features={features}
+        featuresLoading={featuresLoading}
+        featuresError={featuresError}
+        onRetryFeatures={() => loadFeatures(true)}
+        initialName={wizardInitialName}
+        initialDescription={wizardInitialDescription}
+        initialPermissions={wizardInitialPermissions}
+        rolePermissionDetails={editingRolePermissionDetails}
+        selectedLocationLabel={selectedLocationLabel}
+        onSubmit={handleWizardSubmit}
+      />
 
-            {/* Section 1: Basic Information */}
-            <div className="space-y-4 p-4 rounded-xl bg-surface-secondary/50 border border-border">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-xs uppercase tracking-wider font-semibold text-foreground">
-                  Basic Information
-                </h4>
-                <Badge variant="gold" size="sm">
-                  User Type: {roleUserType || 'TENANT_USER'}
-                </Badge>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4">
-                <Input
-                  label="Role Name *"
-                  type="text"
-                  placeholder="e.g. Kitchen Shift Lead, Floor Supervisor, Billing Clerk"
-                  value={roleName}
-                  onChange={(e) => setRoleName(e.target.value)}
-                  required
-                  disabled={isSubmitting}
-                />
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium uppercase tracking-wider text-muted">
-                    Description
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="Describe the responsibilities and operational scope for this role..."
-                    value={roleDescription}
-                    onChange={(e) => setRoleDescription(e.target.value)}
-                    disabled={isSubmitting}
-                    className="w-full rounded-lg bg-surface border border-border px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted/60 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary resize-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Section 2: Dynamic Features & Permissions Selection */}
-            <div className="space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-xs uppercase tracking-wider font-semibold text-foreground">
-                    Feature Permissions <span className="text-primary">*</span>
-                  </h4>
-                  <p className="text-[11px] text-muted mt-0.5">
-                    Select permissions across features. Selections remain preserved as you switch features.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span
-                    data-testid="selected-permissions-counter"
-                    className="text-xs font-mono text-primary font-semibold"
-                  >
-                    {selectedPermissions.length} selected
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleSelectAllVisiblePermissions}
-                    disabled={isSubmitting || visibleFeaturesInForm.length === 0}
-                    className="h-7 px-2.5 text-[11px]"
-                  >
-                    Select All
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleClearVisibleOrAllPermissions}
-                    disabled={isSubmitting || selectedPermissions.length === 0}
-                    className="h-7 px-2.5 text-[11px]"
-                  >
-                    Clear
-                  </Button>
-                </div>
-              </div>
-
-              {/* Selected Permissions Preview Pills */}
-              {selectedPermissions.length > 0 && (
-                <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                  {selectedPermissions.map((permId) => (
-                    <span
-                      key={permId}
-                      title={permId}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-primary/15 text-primary border border-primary/30"
-                    >
-                      <span>{getPermissionDisplayText(permId, permissionLookup)}</span>
-                      <button
-                        type="button"
-                        onClick={() => togglePermission(permId)}
-                        aria-label={`Remove ${permId}`}
-                        className="hover:text-foreground transition-colors"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {/* Service Scope Tabs (when backend returns multiple services) */}
-              {availableServices.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] uppercase tracking-wider text-muted font-medium mr-1">
-                    Service:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedServiceFilter('ALL');
-                      setActiveFeatureKey('ALL');
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] border transition-colors cursor-pointer ${
-                      selectedServiceFilter === 'ALL'
-                        ? 'bg-primary/15 text-primary border-primary/40 font-semibold'
-                        : 'bg-surface-secondary text-muted border-border hover:text-foreground'
-                    }`}
-                  >
-                    All Services ({features.length})
-                  </button>
-                  {availableServices.map((svc) => (
-                    <button
-                      key={svc}
-                      type="button"
-                      onClick={() => {
-                        setSelectedServiceFilter(svc);
-                        setActiveFeatureKey('ALL');
-                      }}
-                      className={`px-2.5 py-1 rounded-full text-[11px] border transition-colors cursor-pointer ${
-                        selectedServiceFilter === svc
-                          ? 'bg-primary/15 text-primary border-primary/40 font-semibold'
-                          : 'bg-surface-secondary text-muted border-border hover:text-foreground'
-                      }`}
-                    >
-                      {svc}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Feature Filter Tabs + Search Input */}
-              {!featuresLoading && !featuresError && serviceFilteredFeatures.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setActiveFeatureKey('ALL')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
-                        activeFeatureKey === 'ALL'
-                          ? 'bg-primary/15 text-primary border-primary/40 font-semibold'
-                          : 'bg-surface-secondary text-muted border-border hover:text-foreground'
-                      }`}
-                    >
-                      All Features ({serviceFilteredFeatures.length})
-                    </button>
-                    {serviceFilteredFeatures.map((feat) => {
-                      const selectedCount = feat.permissions.filter((p) =>
-                        selectedPermissions.includes(p.id)
-                      ).length;
-                      return (
-                        <button
-                          key={feat.featureKey}
-                          type="button"
-                          onClick={() => setActiveFeatureKey(feat.featureKey)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
-                            activeFeatureKey === feat.featureKey
-                              ? 'bg-primary/15 text-primary border-primary/40 font-semibold'
-                              : 'bg-surface-secondary text-muted border-border hover:text-foreground'
-                          }`}
-                        >
-                          {feat.featureDisplayName}
-                          {selectedCount > 0 ? ` (${selectedCount})` : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      placeholder="Filter permissions by ID, description, or feature..."
-                      value={permissionSearch}
-                      onChange={(e) => setPermissionSearch(e.target.value)}
-                      className="w-full pl-8 pr-4 py-2 bg-surface-secondary border border-border rounded-xl text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-primary/60 transition-colors"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Features & Permissions List States */}
-              {featuresLoading ? (
-                <div className="space-y-3 py-2">
-                  <LoadingSkeleton className="h-24 w-full" />
-                  <LoadingSkeleton className="h-24 w-full" />
-                </div>
-              ) : featuresError ? (
-                <div className="p-4 rounded-xl border border-danger/30 bg-danger/5 text-center space-y-3">
-                  <p className="text-xs text-danger">{featuresError}</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => loadFeatures(true)}
-                    className="gap-1.5"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" />
-                    <span>Retry Loading Features</span>
-                  </Button>
-                </div>
-              ) : features.length === 0 ? (
-                <div className="p-6 rounded-xl border border-border bg-surface-secondary/30 text-center space-y-2">
-                  <p className="text-xs text-foreground font-medium">
-                    No features returned by the permission catalog API.
-                  </p>
-                  <p className="text-[11px] text-muted">
-                    Verify that `/features` returns applicable tenant features for your account.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                  {visibleFeaturesInForm.length === 0 ? (
-                    <p className="text-xs text-muted text-center py-6 border border-border rounded-xl">
-                      No permissions match "{permissionSearch}".
-                    </p>
-                  ) : (
-                    visibleFeaturesInForm.map((feature) => {
-                      const featurePermIds = feature.permissions.map((p) => p.id);
-                      const selectedInFeature = featurePermIds.filter((id) =>
-                        selectedPermissions.includes(id)
-                      ).length;
-                      const allFeatureSelected =
-                        featurePermIds.length > 0 && selectedInFeature === featurePermIds.length;
-
-                      return (
-                        <div
-                          key={feature.featureKey}
-                          className="rounded-xl border border-border bg-surface-secondary/35 overflow-hidden"
-                        >
-                          <div className="px-3.5 py-2.5 bg-surface-secondary/80 border-b border-border/60 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-semibold text-foreground">
-                                {feature.featureDisplayName}
-                              </span>
-                              <span className="text-[10px] font-mono text-muted">
-                                ({selectedInFeature}/{featurePermIds.length})
-                              </span>
-                              {feature.serviceName && (
-                                <Badge variant="outline" size="sm">
-                                  {feature.serviceName}
-                                </Badge>
-                              )}
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => toggleFeaturePermissions(featurePermIds)}
-                              disabled={featurePermIds.length === 0}
-                              className="text-[11px] font-medium text-primary hover:underline cursor-pointer disabled:opacity-50"
-                            >
-                              {allFeatureSelected ? 'Deselect All' : 'Select All'}
-                            </button>
-                          </div>
-
-                          <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {feature.permissions.map((perm) => {
-                              const checked = selectedPermissions.includes(perm.id);
-                              return (
-                                <button
-                                  key={perm.id}
-                                  type="button"
-                                  onClick={() => togglePermission(perm.id)}
-                                  className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                                    checked
-                                      ? 'bg-primary/10 border-primary/40 text-foreground'
-                                      : 'bg-surface border-border/70 text-muted hover:text-foreground hover:border-border'
-                                  }`}
-                                >
-                                  <span
-                                    className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
-                                      checked
-                                        ? 'bg-primary border-primary text-[#0c0b0a]'
-                                        : 'border-border bg-surface-secondary'
-                                    }`}
-                                  >
-                                    {checked && <Check className="w-3 h-3 stroke-[3]" />}
-                                  </span>
-                                  <div className="min-w-0 flex-1">
-                                    <span className="text-xs font-medium text-foreground block">
-                                      {perm.description}
-                                    </span>
-                                    <span className="font-mono text-[10px] text-primary/85 block truncate mt-0.5">
-                                      {perm.id}
-                                    </span>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Footer Actions */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setFormModalOpen(false)}
-                disabled={isSubmitting}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                isLoading={isSubmitting}
-                className="shadow-gold-glow"
-              >
-                {formMode === 'create' ? 'Create Custom Role' : 'Save Role Changes'}
-              </Button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* -------------------- DELETE ROLE CONFIRMATION -------------------- */}
+      {/* Delete Role Confirmation */}
       <ConfirmDialog
         isOpen={Boolean(roleToDelete)}
-        onClose={() => !isDeleting && setRoleToDelete(null)}
+        onClose={() => setRoleToDelete(null)}
         onConfirm={handleConfirmDelete}
-        title="Delete Custom Role"
-        description={`Are you sure you want to permanently delete the role "${roleToDelete?.name || ''}"? Users relying on this custom role definition may lose associated permissions. This action cannot be undone.`}
+        title="Delete Job Role"
+        description={
+          roleToDelete
+            ? `Are you sure you want to delete "${roleToDelete.name}"? Employees using this role may lose their associated access.`
+            : ''
+        }
         confirmText="Delete Role"
-        cancelText="Cancel"
         variant="danger"
         isLoading={isDeleting}
       />

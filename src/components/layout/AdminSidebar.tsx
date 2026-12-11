@@ -33,7 +33,7 @@ export const AdminSidebar: React.FC = () => {
     { label: 'Menus', path: '/admin/menus', icon: BookOpen },
     { label: 'Orders', path: '/admin/orders', icon: ClipboardList },
     { label: 'Bills & Invoicing', path: '/admin/bills', icon: Receipt },
-    { label: 'Manage Users', path: '/admin/users', icon: Users },
+    { label: 'Team Management', path: '/admin/users', icon: Users },
     { label: 'Roles & Permissions', path: '/admin/roles', icon: ShieldCheck },
     { label: 'Tax Configuration', path: '/admin/taxes', icon: Percent },
     { label: 'Settings', path: '/admin/settings', icon: Settings },

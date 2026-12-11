@@ -1,14 +1,29 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { Provider } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { apiClient } from '@/services/api';
 import { ROLE_API_BASE_URL, roleApiClient } from '@/services/roleApiClient';
 import { roleService, clearFeaturesCache } from '@/services/role.service';
+import { userService } from '@/services/user.service';
+import { restaurantService } from '@/services/restaurant.service';
+import { branchService } from '@/services/branch.service';
 import { TokenStorage } from '@/lib/token-storage';
 import { AdminRolesPage } from '@/pages/admin/AdminRolesPage';
+import restaurantReducer from '@/store/slices/restaurantSlice';
+import branchReducer from '@/store/slices/branchSlice';
 import { FeatureGroup, Role } from '@/types/role';
+
+const makeTestStore = () =>
+  configureStore({
+    reducer: {
+      restaurants: restaurantReducer,
+      branches: branchReducer,
+    },
+  });
 
 const mockSuccess = vi.fn();
 const mockToastError = vi.fn();
@@ -259,7 +274,7 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
     );
   });
 
-  it('supports grouped dynamic features, feature-level Select All, preserving selections across tabs, and full CRUD', async () => {
+  it('supports location hierarchy bar, assigned employees, 3-step guided wizard, Select All, and full CRUD', async () => {
     let serverRoles: Role[] = [
       {
         id: 'uuid-role-1',
@@ -269,6 +284,45 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
         permissions: ['ORDER_VIEW'],
       },
     ];
+
+    vi.spyOn(restaurantService, 'getRestaurants').mockResolvedValue({
+      data: [{ restaurant_id: 'rest-1', restaurant_name: 'Saffron Bistro' } as any],
+      total: 1,
+      page: 1,
+      limit: 100,
+      total_pages: 1,
+    });
+    vi.spyOn(branchService, 'getBranches').mockResolvedValue({
+      data: [
+        {
+          branch_id: 'br-1',
+          restaurant_id: 'rest-1',
+          branch_name: 'Indiranagar Branch',
+          city: 'Bangalore',
+        } as any,
+      ],
+      total: 1,
+      page: 1,
+      limit: 100,
+      total_pages: 1,
+    });
+    vi.spyOn(userService, 'getAllTenantUsers').mockResolvedValue({
+      items: [
+        {
+          id: 'user-emp-1',
+          email: 'john@rms.com',
+          firstName: 'John',
+          lastName: 'Doe',
+          fullName: 'John Doe',
+          userType: 'TENANT_USER',
+          customRoleId: 'uuid-role-1',
+        },
+      ],
+      page: 1,
+      limit: 50,
+      total: 1,
+      totalPages: 1,
+    });
 
     vi.spyOn(roleService, 'getAllFeatures').mockResolvedValue(SAMPLE_FEATURES);
     vi.spyOn(roleService, 'getAllTenantRoles').mockImplementation(async () => [...serverRoles]);
@@ -291,44 +345,54 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
     });
 
     render(
-      <MemoryRouter>
-        <AdminRolesPage />
-      </MemoryRouter>
+      <Provider store={makeTestStore()}>
+        <MemoryRouter>
+          <AdminRolesPage />
+        </MemoryRouter>
+      </Provider>
     );
 
     await waitFor(() => {
       expect(screen.getByText('Floor Host')).toBeTruthy();
+      expect(screen.getByText('John Doe')).toBeTruthy();
+      expect(screen.getByText('Select Restaurant & Branch')).toBeTruthy();
     });
 
-    // Open Create Role modal -> verifies dynamic features & descriptions loaded from /features
+    // Open Create Role wizard (Step 1)
     fireEvent.click(screen.getByRole('button', { name: /Create Role/i }));
     await waitFor(() => {
-      expect(screen.getByText('View Menu Items')).toBeTruthy();
-      expect(screen.getAllByText('View Kitchen Orders').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText(/What would you like to call this role/i)).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByPlaceholderText(/Kitchen Shift Lead/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Kitchen Supervisor/i), {
       target: { value: 'Menu & Kitchen Lead' },
     });
-    fireEvent.change(screen.getByPlaceholderText(/Describe the responsibilities/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Briefly describe/i), {
       target: { value: 'Handles menus and kitchen updates' },
     });
 
-    // Filter to Menu Management feature tab and click Select All for that feature
-    fireEvent.click(screen.getByRole('button', { name: /Menu Management/i }));
-    const selectAllInFeatureButtons = screen.getAllByRole('button', { name: 'Select All' });
-    // Feature-level Select All button inside card header
-    fireEvent.click(selectAllInFeatureButtons[1]);
+    // Advance to Step 2: Choose What This Employee Can Do
+    fireEvent.click(screen.getByRole('button', { name: /Next: Choose Access/i }));
+    await waitFor(() => {
+      expect(screen.getByText('View Menu Items')).toBeTruthy();
+    });
+
+    // Click Select All inside Menu Management Work Area (2 items)
+    const selectAllButtons = screen.getAllByRole('button', { name: 'Select All' });
+    fireEvent.click(selectAllButtons[0]);
     expect(screen.getByTestId('selected-permissions-counter').textContent).toBe('2 selected');
 
-    // Switch to Order Operations tab -> previous 2 selections MUST be preserved
-    fireEvent.click(screen.getByRole('button', { name: /Order Operations/i }));
-    expect(screen.getByTestId('selected-permissions-counter').textContent).toBe('2 selected');
-    fireEvent.click(screen.getByRole('button', { name: /Update Order Preparation Status/i }));
+    // Check one permission in Order Operations
+    fireEvent.click(screen.getByRole('checkbox', { name: /Edit Order Preparation Status/i }));
     expect(screen.getByTestId('selected-permissions-counter').textContent).toBe('3 selected');
 
-    // Submit Create -> sends exact permission IDs
-    fireEvent.click(screen.getByRole('button', { name: /Create Custom Role/i }));
+    // Advance to Step 3: Review & Save
+    fireEvent.click(screen.getByRole('button', { name: /Next: Review Role/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Menu & Kitchen Lead')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Role/i }));
+
     await waitFor(() => {
       expect(roleService.createRole).toHaveBeenCalledWith({
         name: 'Menu & Kitchen Lead',
@@ -336,18 +400,21 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
         userType: 'TENANT_USER',
         permissions: ['MENU_VIEW', 'MENU_CREATE', 'ORDER_UPDATE'],
       });
-      expect(screen.getByText('Menu & Kitchen Lead')).toBeTruthy();
     });
 
-    // Edit existing role -> loads via getRoleById, preserves selection, updates via PUT
+    // Edit existing role -> loads via getRoleById, advances through wizard, updates via PUT
     const editButtons = screen.getAllByRole('button', { name: /Edit/i });
     fireEvent.click(editButtons[0]);
     await waitFor(() => {
       expect(roleService.getRoleById).toHaveBeenCalledWith('uuid-role-1');
     });
+
+    fireEvent.click(screen.getByRole('button', { name: /Next: Choose Access/i }));
     expect(screen.getByTestId('selected-permissions-counter').textContent).toBe('1 selected');
-    fireEvent.click(screen.getByRole('button', { name: /Create Menu Items/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Add Menu Items/i }));
     expect(screen.getByTestId('selected-permissions-counter').textContent).toBe('2 selected');
+
+    fireEvent.click(screen.getByRole('button', { name: /Next: Review Role/i }));
     fireEvent.click(screen.getByRole('button', { name: /Save Role Changes/i }));
 
     await waitFor(() => {
@@ -363,7 +430,7 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
     const deleteButtons = screen.getAllByRole('button', { name: /Delete/i });
     fireEvent.click(deleteButtons[0]);
     await waitFor(() => {
-      expect(screen.getByText(/Delete Custom Role/i)).toBeTruthy();
+      expect(screen.getByText(/Delete Job Role/i)).toBeTruthy();
     });
     fireEvent.click(screen.getByRole('button', { name: 'Delete Role' }));
 
@@ -371,5 +438,5 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
       expect(roleService.deleteRole).toHaveBeenCalledWith('uuid-role-1');
       expect(screen.queryByText('Floor Host')).toBeNull();
     });
-  });
+  }, 15000);
 });
