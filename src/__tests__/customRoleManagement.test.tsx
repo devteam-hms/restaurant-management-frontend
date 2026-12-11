@@ -1,14 +1,42 @@
 import React from 'react';
+import { Provider } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import orderReducer from '@/store/slices/orderSlice';
+import restaurantReducer from '@/store/slices/restaurantSlice';
+import branchReducer from '@/store/slices/branchSlice';
+import menuReducer from '@/store/slices/menuSlice';
+import billReducer from '@/store/slices/billSlice';
+import taxReducer from '@/store/slices/taxSlice';
+import customerReducer from '@/store/slices/customerSlice';
+import cartReducer from '@/store/slices/cartSlice';
+
 import { apiClient } from '@/services/api';
 import { ROLE_API_BASE_URL, roleApiClient } from '@/services/roleApiClient';
 import { roleService, clearFeaturesCache } from '@/services/role.service';
+import { restaurantService } from '@/services/restaurant.service';
+import { branchService } from '@/services/branch.service';
 import { TokenStorage } from '@/lib/token-storage';
 import { AdminRolesPage } from '@/pages/admin/AdminRolesPage';
 import { FeatureGroup, Role } from '@/types/role';
+
+function makeTestStore() {
+  return configureStore({
+    reducer: {
+      orders: orderReducer,
+      restaurants: restaurantReducer,
+      branches: branchReducer,
+      menus: menuReducer,
+      bills: billReducer,
+      taxes: taxReducer,
+      customers: customerReducer,
+      cart: cartReducer,
+    },
+  });
+}
 
 const mockSuccess = vi.fn();
 const mockToastError = vi.fn();
@@ -290,14 +318,54 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
       serverRoles = serverRoles.filter((r) => r.id !== id);
     });
 
+    vi.spyOn(restaurantService, 'getRestaurants').mockResolvedValue({
+      data: [
+        { restaurant_id: 'rest_1', restaurant_name: 'Debi Choudhurani', tenant_id: 'tenant_1' } as any,
+        { restaurant_id: 'rest_2', restaurant_name: 'Royal Darbar', tenant_id: 'tenant_1' } as any,
+      ],
+      total: 2,
+      page: 1,
+      limit: 100,
+      total_pages: 1,
+    });
+    vi.spyOn(branchService, 'getBranches').mockImplementation(async (params) => {
+      if (params?.restaurant_id === 'rest_2') {
+        return {
+          data: [
+            { branch_id: 'br_2a', branch_name: 'Esplanade', restaurant_id: 'rest_2', city: 'Kolkata', capacity: 80 } as any,
+          ],
+          total: 1,
+          page: 1,
+          limit: 100,
+          total_pages: 1,
+        };
+      }
+      return {
+        data: [
+          { branch_id: 'br_1a', branch_name: 'Park Street', restaurant_id: 'rest_1', city: 'Kolkata', capacity: 60 } as any,
+          { branch_id: 'br_1b', branch_name: 'Salt Lake', restaurant_id: 'rest_1', city: 'Kolkata', capacity: 50 } as any,
+        ],
+        total: 2,
+        page: 1,
+        limit: 100,
+        total_pages: 1,
+      };
+    });
+
+    const store = makeTestStore();
     render(
-      <MemoryRouter>
-        <AdminRolesPage />
-      </MemoryRouter>
+      <Provider store={store}>
+        <MemoryRouter>
+          <AdminRolesPage />
+        </MemoryRouter>
+      </Provider>
     );
 
     await waitFor(() => {
       expect(screen.getByText('Floor Host')).toBeTruthy();
+      expect(screen.getByText('LOCATION HIERARCHY')).toBeTruthy();
+      expect(screen.getByText('Select Restaurant & Branch')).toBeTruthy();
+      expect(screen.getAllByText('Debi Choudhurani').length).toBeGreaterThanOrEqual(1);
     });
 
     // Open Create Role modal -> verifies dynamic features & descriptions loaded from /features
@@ -371,5 +439,89 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
       expect(roleService.deleteRole).toHaveBeenCalledWith('uuid-role-1');
       expect(screen.queryByText('Floor Host')).toBeNull();
     });
+  });
+
+  it('switches restaurants and branches dynamically in Location Hierarchy navbar without leaking branches across restaurants', async () => {
+    vi.spyOn(roleService, 'getAllFeatures').mockResolvedValue(SAMPLE_FEATURES);
+    const getRolesSpy = vi.spyOn(roleService, 'getAllTenantRoles').mockResolvedValue([
+      {
+        id: 'uuid-role-1',
+        name: 'Floor Host',
+        description: 'Handles order visibility',
+        userType: 'TENANT_USER',
+        permissions: ['ORDER_VIEW'],
+      },
+    ]);
+
+    vi.spyOn(restaurantService, 'getRestaurants').mockResolvedValue({
+      data: [
+        { restaurant_id: 'rest_1', restaurant_name: 'Debi Choudhurani', tenant_id: 'tenant_1' } as any,
+        { restaurant_id: 'rest_2', restaurant_name: 'Royal Darbar', tenant_id: 'tenant_1' } as any,
+      ],
+      total: 2,
+      page: 1,
+      limit: 100,
+      total_pages: 1,
+    });
+
+    const getBranchesSpy = vi.spyOn(branchService, 'getBranches').mockImplementation(async (params) => {
+      if (params?.restaurant_id === 'rest_2') {
+        return {
+          data: [
+            { branch_id: 'br_2a', branch_name: 'Esplanade', restaurant_id: 'rest_2', city: 'Kolkata', capacity: 80 } as any,
+          ],
+          total: 1,
+          page: 1,
+          limit: 100,
+          total_pages: 1,
+        };
+      }
+      return {
+        data: [
+          { branch_id: 'br_1a', branch_name: 'Park Street', restaurant_id: 'rest_1', city: 'Kolkata', capacity: 60 } as any,
+          { branch_id: 'br_1b', branch_name: 'Salt Lake', restaurant_id: 'rest_1', city: 'Kolkata', capacity: 50 } as any,
+        ],
+        total: 2,
+        page: 1,
+        limit: 100,
+        total_pages: 1,
+      };
+    });
+
+    const store = makeTestStore();
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <AdminRolesPage />
+        </MemoryRouter>
+      </Provider>
+    );
+
+    await waitFor(() => {
+      expect(getBranchesSpy).toHaveBeenCalledWith({ restaurant_id: 'rest_1', limit: 100 });
+      expect(screen.getAllByText('Park Street').length).toBeGreaterThanOrEqual(1);
+    });
+
+    // Switch Branch within Restaurant 1 -> Salt Lake
+    fireEvent.click(screen.getByRole('button', { name: /BRANCH LOCATION/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Salt Lake/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Salt Lake • Kolkata/i)).toBeTruthy();
+    });
+
+    // Switch Restaurant 1 -> Restaurant 2 (Royal Darbar)
+    fireEvent.click(screen.getByRole('button', { name: /RESTAURANT/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Royal Darbar/i }));
+
+    await waitFor(() => {
+      expect(getBranchesSpy).toHaveBeenCalledWith({ restaurant_id: 'rest_2', limit: 100 });
+      expect(screen.getByText(/Esplanade • Kolkata/i)).toBeTruthy();
+      expect(TokenStorage.getCurrentRestaurantId()).toBe('rest_2');
+    });
+
+    // Park Street / Salt Lake must NOT remain visible under Royal Darbar
+    expect(screen.queryByText(/Salt Lake • Kolkata/i)).toBeNull();
+    // Role API calls remain tenant-scoped with no invented args
+    expect(getRolesSpy).toHaveBeenCalledWith();
   });
 });

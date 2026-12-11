@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ShieldCheck,
   Plus,
@@ -13,6 +13,9 @@ import {
   KeyRound,
   X,
   Lock,
+  Store,
+  Building2,
+  GitBranch,
 } from 'lucide-react';
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
 import { Card } from '@/components/common/Card';
@@ -21,8 +24,17 @@ import { Badge } from '@/components/common/Badge';
 import { Modal } from '@/components/common/Modal';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Input } from '@/components/common/Input';
+import { CustomSelect } from '@/components/common/CustomSelect';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { useToast } from '@/context/ToastContext';
+import { TokenStorage } from '@/lib/token-storage';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { fetchRestaurants, setSelectedRestaurant } from '@/store/slices/restaurantSlice';
+import {
+  fetchBranches,
+  setSelectedBranch,
+  setSelectedBranchId as setReduxSelectedBranchId,
+} from '@/store/slices/branchSlice';
 import { roleService } from '@/services/role.service';
 import {
   applyConfiguredServiceScope,
@@ -34,7 +46,32 @@ import { formatDate } from '@/lib/utils';
 import { FeatureGroup, Role } from '@/types/role';
 
 export const AdminRolesPage: React.FC = () => {
+  const dispatch = useAppDispatch();
   const { success, error: toastError } = useToast();
+
+  // Shared Location Hierarchy Context (Restaurants & Branches)
+  const {
+    items: restaurants,
+    selectedRestaurant: reduxSelectedRestaurant,
+    isLoading: loadingRestaurants,
+    error: restaurantsError,
+  } = useAppSelector((state) => state.restaurants);
+  const {
+    items: allReduxBranches,
+    selectedBranch: reduxSelectedBranch,
+    selectedBranchId: reduxSelectedBranchId,
+    isLoading: loadingBranches,
+    error: branchesError,
+  } = useAppSelector((state) => state.branches);
+
+  const [selectedRestaurantId, setSelectedRestaurantId] = useState<string>(
+    () => reduxSelectedRestaurant?.restaurant_id || TokenStorage.getCurrentRestaurantId() || ''
+  );
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(
+    () => reduxSelectedBranchId || reduxSelectedBranch?.branch_id || ''
+  );
+  const fetchedBranchesForRestaurantRef = useRef<string | null>(null);
+  const hasAttemptedRestaurantFetchRef = useRef(false);
 
   // Tenant Roles State
   const [roles, setRoles] = useState<Role[]>([]);
@@ -119,9 +156,169 @@ export const AdminRolesPage: React.FC = () => {
     loadFeatures(false);
   }, [loadRoles, loadFeatures]);
 
+  // 1. Load accessible restaurants if not already present in Redux store
+  useEffect(() => {
+    if (restaurants.length > 0 || loadingRestaurants || hasAttemptedRestaurantFetchRef.current) {
+      return;
+    }
+    hasAttemptedRestaurantFetchRef.current = true;
+    dispatch(fetchRestaurants({ page: 1, limit: 100 }))
+      .unwrap()
+      .catch((err: any) => {
+        toastError('Failed to load restaurants', typeof err === 'string' ? err : err?.message || 'Error');
+      });
+  }, [dispatch, restaurants.length, loadingRestaurants, toastError]);
+
+  // 2. Sync initial or valid selectedRestaurantId against accessible restaurants
+  useEffect(() => {
+    if (restaurants.length === 0) return;
+
+    const preferredId =
+      selectedRestaurantId ||
+      reduxSelectedRestaurant?.restaurant_id ||
+      TokenStorage.getCurrentRestaurantId() ||
+      '';
+    const matched =
+      restaurants.find((r) => r.restaurant_id === preferredId) || restaurants[0];
+
+    if (matched) {
+      if (selectedRestaurantId !== matched.restaurant_id) {
+        setSelectedRestaurantId(matched.restaurant_id);
+      }
+      if (reduxSelectedRestaurant?.restaurant_id !== matched.restaurant_id) {
+        dispatch(setSelectedRestaurant(matched));
+      }
+      if (TokenStorage.getCurrentRestaurantId() !== matched.restaurant_id) {
+        TokenStorage.setCurrentRestaurantId(matched.restaurant_id);
+      }
+    }
+  }, [restaurants, selectedRestaurantId, reduxSelectedRestaurant?.restaurant_id, dispatch]);
+
+  // 3. Fetch branches strictly belonging to the selected restaurant
+  useEffect(() => {
+    if (!selectedRestaurantId) return;
+    if (fetchedBranchesForRestaurantRef.current === selectedRestaurantId) return;
+
+    fetchedBranchesForRestaurantRef.current = selectedRestaurantId;
+    dispatch(fetchBranches({ restaurant_id: selectedRestaurantId, limit: 100 }))
+      .unwrap()
+      .catch((err: any) => {
+        toastError('Failed to load branches', typeof err === 'string' ? err : err?.message || 'Error');
+      });
+  }, [dispatch, selectedRestaurantId, toastError]);
+
+  const restaurantBranches = useMemo(() => {
+    if (!selectedRestaurantId) return [];
+    return allReduxBranches.filter((b) => b.restaurant_id === selectedRestaurantId);
+  }, [allReduxBranches, selectedRestaurantId]);
+
+  // 4. Keep selectedBranchId valid for the active restaurant's branches
+  useEffect(() => {
+    if (!selectedRestaurantId) {
+      if (selectedBranchId) setSelectedBranchId('');
+      return;
+    }
+
+    if (restaurantBranches.length === 0) {
+      if (selectedBranchId) {
+        setSelectedBranchId('');
+        dispatch(setSelectedBranch(null));
+        dispatch(setReduxSelectedBranchId(null));
+      }
+      return;
+    }
+
+    const preferredBranchId = selectedBranchId || reduxSelectedBranchId || '';
+    const matchedBranch =
+      restaurantBranches.find((b) => b.branch_id === preferredBranchId) || restaurantBranches[0];
+
+    if (matchedBranch) {
+      if (selectedBranchId !== matchedBranch.branch_id) {
+        setSelectedBranchId(matchedBranch.branch_id);
+      }
+      if (reduxSelectedBranch?.branch_id !== matchedBranch.branch_id) {
+        dispatch(setSelectedBranch(matchedBranch));
+      }
+      if (reduxSelectedBranchId !== matchedBranch.branch_id) {
+        dispatch(setReduxSelectedBranchId(matchedBranch.branch_id));
+      }
+    }
+  }, [
+    selectedRestaurantId,
+    restaurantBranches,
+    selectedBranchId,
+    reduxSelectedBranch?.branch_id,
+    reduxSelectedBranchId,
+    dispatch,
+  ]);
+
+  const currentRestaurant = useMemo(
+    () => restaurants.find((r) => r.restaurant_id === selectedRestaurantId) || null,
+    [restaurants, selectedRestaurantId]
+  );
+
+  const currentBranch = useMemo(
+    () => restaurantBranches.find((b) => b.branch_id === selectedBranchId) || null,
+    [restaurantBranches, selectedBranchId]
+  );
+
+  const clearTransientRoleDialogs = () => {
+    setViewModalOpen(false);
+    setViewingRole(null);
+    setDetailsError(null);
+    setFormModalOpen(false);
+    setEditingRoleId(null);
+    setFormError(null);
+    setRoleToDelete(null);
+  };
+
+  const handleRestaurantChange = (newRestaurantId: string) => {
+    if (!newRestaurantId || newRestaurantId === selectedRestaurantId) return;
+
+    clearTransientRoleDialogs();
+    const matchedRest = restaurants.find((r) => r.restaurant_id === newRestaurantId) || null;
+    setSelectedRestaurantId(newRestaurantId);
+    dispatch(setSelectedRestaurant(matchedRest));
+    TokenStorage.setCurrentRestaurantId(newRestaurantId);
+
+    // Reset branch selection immediately before loading new restaurant's branches
+    setSelectedBranchId('');
+    dispatch(setSelectedBranch(null));
+    dispatch(setReduxSelectedBranchId(null));
+    fetchedBranchesForRestaurantRef.current = null;
+
+    loadRoles(true);
+  };
+
+  const handleBranchChange = (newBranchId: string) => {
+    if (!newBranchId || newBranchId === selectedBranchId) return;
+
+    clearTransientRoleDialogs();
+    const matchedBranch = restaurantBranches.find((b) => b.branch_id === newBranchId) || null;
+    setSelectedBranchId(newBranchId);
+    dispatch(setSelectedBranch(matchedBranch));
+    dispatch(setReduxSelectedBranchId(newBranchId));
+
+    loadRoles(true);
+  };
+
+  const handleRetryLocations = () => {
+    hasAttemptedRestaurantFetchRef.current = true;
+    fetchedBranchesForRestaurantRef.current = null;
+    dispatch(fetchRestaurants({ page: 1, limit: 100 })).catch(() => {});
+    if (selectedRestaurantId) {
+      fetchedBranchesForRestaurantRef.current = selectedRestaurantId;
+      dispatch(fetchBranches({ restaurant_id: selectedRestaurantId, limit: 100 })).catch(() => {});
+    }
+  };
+
   const handleRefreshAll = () => {
     loadRoles(true);
     loadFeatures(true);
+    if (selectedRestaurantId) {
+      fetchedBranchesForRestaurantRef.current = selectedRestaurantId;
+      dispatch(fetchBranches({ restaurant_id: selectedRestaurantId, limit: 100 })).catch(() => {});
+    }
   };
 
   // Lookup map from live /features response + any details attached on roles
@@ -430,6 +627,111 @@ export const AdminRolesPage: React.FC = () => {
       />
 
       <div className="px-4 sm:px-6 lg:px-8 space-y-6">
+        {/* SECTION: Location Hierarchy Selection Navbar */}
+        <div className="p-5 rounded-2xl bg-surface border border-border shadow-luxury">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-primary/10 border border-primary/30 text-primary flex items-center justify-center shrink-0">
+                <Store className="w-5 h-5 text-primary" />
+              </div>
+              <div>
+                <span className="text-[10px] uppercase tracking-[0.2em] text-primary font-bold">
+                  LOCATION HIERARCHY
+                </span>
+                <h3 className="font-serif text-lg font-normal text-foreground">
+                  Select Restaurant & Branch
+                </h3>
+                <p className="text-xs text-muted">
+                  Choose destination and branch to load or publish dishes
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-4 w-full lg:w-auto">
+              {/* Restaurant Select Dropdown */}
+              <div className="w-full sm:w-64">
+                <CustomSelect
+                  label="RESTAURANT"
+                  icon={<Building2 className="w-5 h-5" />}
+                  value={selectedRestaurantId}
+                  onChange={handleRestaurantChange}
+                  disabled={loadingRestaurants || restaurants.length === 0}
+                  placeholder={
+                    loadingRestaurants
+                      ? 'Loading restaurants...'
+                      : restaurants.length === 0
+                        ? 'No restaurants found'
+                        : 'Select Restaurant'
+                  }
+                  options={restaurants.map((r) => ({
+                    value: r.restaurant_id,
+                    label: r.restaurant_name,
+                  }))}
+                />
+              </div>
+
+              {/* Branch Select Dropdown */}
+              <div className="w-full sm:w-64">
+                <CustomSelect
+                  label="BRANCH LOCATION"
+                  icon={<GitBranch className="w-5 h-5" />}
+                  value={selectedBranchId}
+                  onChange={handleBranchChange}
+                  disabled={!selectedRestaurantId || loadingBranches || restaurantBranches.length === 0}
+                  placeholder={
+                    loadingBranches
+                      ? 'Loading branches...'
+                      : !selectedRestaurantId
+                        ? 'Select a restaurant first'
+                        : restaurantBranches.length === 0
+                          ? 'No branches under this restaurant'
+                          : 'Select Branch'
+                  }
+                  options={restaurantBranches.map((b) => ({
+                    value: b.branch_id,
+                    label: b.branch_name,
+                    sublabel: b.city ? `${b.city} (Capacity: ${b.capacity})` : undefined,
+                  }))}
+                />
+              </div>
+            </div>
+          </div>
+
+          {(restaurantsError || branchesError) && (
+            <div className="mt-4 pt-3 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 text-xs text-danger">
+              <span className="flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{restaurantsError || branchesError}</span>
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={handleRetryLocations} className="h-7 px-2.5 text-[11px]">
+                Retry Locations
+              </Button>
+            </div>
+          )}
+
+          {currentRestaurant && (
+            <div className="mt-4 pt-3 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="uppercase tracking-wider font-medium text-foreground/80">
+                  Active Location Context:
+                </span>
+                <Badge variant="gold" size="sm">
+                  {currentRestaurant.restaurant_name}
+                </Badge>
+                {currentBranch ? (
+                  <Badge variant="outline" size="sm">
+                    {currentBranch.branch_name}
+                    {currentBranch.city ? ` • ${currentBranch.city}` : ''}
+                  </Badge>
+                ) : (
+                  <span className="italic">No branch selected</span>
+                )}
+              </div>
+              <span>Roles apply at tenant scope across authorized locations</span>
+            </div>
+          )}
+        </div>
+
         {/* KPI Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Card elevation="glass" className="p-4 space-y-2">
@@ -734,6 +1036,17 @@ export const AdminRolesPage: React.FC = () => {
               <p className="text-xs text-foreground/90 leading-relaxed">
                 {viewingRole.description || 'No description provided.'}
               </p>
+              {(currentRestaurant || currentBranch) && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                  <span>Location Context:</span>
+                  {currentRestaurant && (
+                    <span className="font-medium text-foreground">{currentRestaurant.restaurant_name}</span>
+                  )}
+                  {currentBranch && (
+                    <span>• {currentBranch.branch_name}</span>
+                  )}
+                </div>
+              )}
               {(viewingRole.createdAt || viewingRole.updatedAt) && (
                 <div className="flex flex-wrap gap-4 pt-2 border-t border-border/60 text-[11px] text-muted">
                   {viewingRole.createdAt && (
@@ -835,13 +1148,21 @@ export const AdminRolesPage: React.FC = () => {
 
             {/* Section 1: Basic Information */}
             <div className="space-y-4 p-4 rounded-xl bg-surface-secondary/50 border border-border">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-xs uppercase tracking-wider font-semibold text-foreground">
                   Basic Information
                 </h4>
-                <Badge variant="gold" size="sm">
-                  User Type: {roleUserType || 'TENANT_USER'}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  {currentRestaurant && (
+                    <Badge variant="outline" size="sm">
+                      {currentRestaurant.restaurant_name}
+                      {currentBranch ? ` • ${currentBranch.branch_name}` : ''}
+                    </Badge>
+                  )}
+                  <Badge variant="gold" size="sm">
+                    User Type: {roleUserType || 'TENANT_USER'}
+                  </Badge>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4">
