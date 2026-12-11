@@ -134,13 +134,13 @@ export const CustomerOrdersPage: React.FC = () => {
           </span>
           <h1 className="font-serif text-4xl text-foreground font-normal">My Orders</h1>
           <p className="text-xs text-muted mt-1">
-            Track active dining orders, kitchen preparation progress, and order history.
+            Track active placed dining orders and completed order history.
           </p>
         </div>
 
         {/* Status Filter */}
         <div className="flex items-center gap-2">
-          {['ALL', 'PREPARING', 'CONFIRMED', 'COMPLETED', 'CANCELLED'].map((st) => (
+          {['ALL', 'PLACED', 'COMPLETED'].map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
@@ -228,7 +228,7 @@ export const CustomerOrdersPage: React.FC = () => {
                           <span>Details</span>
                         </Button>
 
-                        {['PLACED', 'CONFIRMED'].includes(order.order_status) && (
+                        {order.order_status === 'PLACED' && (
                           <Button
                             variant="danger"
                             size="sm"

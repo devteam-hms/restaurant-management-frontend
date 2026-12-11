@@ -1,10 +1,4 @@
-export type OrderStatus =
-  | "PLACED"
-  | "CONFIRMED"
-  | "PREPARING"
-  | "READY"
-  | "COMPLETED"
-  | "CANCELLED";
+export type OrderStatus = "PLACED" | "COMPLETED";
 
 export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED";
 
@@ -49,7 +43,7 @@ export interface OrderItemResponseModel {
   subtotal?: number;
   tax_amount?: number;
   total_amount: number;
-  order_status: OrderStatus;
+  order_status: OrderStatus | "CANCELLED" | string;
   payment_status: PaymentStatus;
   table_number?: string;
   special_instructions?: string;
@@ -72,16 +66,12 @@ export interface GetOrdersParams {
 export interface CancelOrderResponse {
   message: string;
   order_id: string;
-  order_status: OrderStatus;
+  order_status: string;
 }
 
 export const VALID_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  PLACED: ["CONFIRMED", "CANCELLED"],
-  CONFIRMED: ["PREPARING", "CANCELLED"],
-  PREPARING: ["READY", "CANCELLED"],
-  READY: ["COMPLETED", "CANCELLED"],
+  PLACED: ["COMPLETED"],
   COMPLETED: [],
-  CANCELLED: [],
 };
 
 export const PAYMENT_STATUS_OPTIONS: PaymentStatus[] = [

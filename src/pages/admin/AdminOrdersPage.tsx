@@ -14,7 +14,6 @@ import {
   UtensilsCrossed,
   ShoppingBag,
   Info,
-  ArrowRight,
   ShieldAlert,
   AlertCircle,
   Lock,
@@ -29,7 +28,6 @@ import {
   OrderItemResponseModel,
   OrderStatus,
   PaymentStatus,
-  VALID_STATUS_TRANSITIONS,
   PAYMENT_STATUS_OPTIONS,
 } from '@/types/order';
 import { BranchItem } from '@/types/branch';
@@ -54,9 +52,6 @@ import { generateBill } from '@/store/slices/billSlice';
 
 const ORDER_PROGRESSION_FLOW: OrderStatus[] = [
   'PLACED',
-  'CONFIRMED',
-  'PREPARING',
-  'READY',
   'COMPLETED',
 ];
 
@@ -81,11 +76,10 @@ export const AdminOrdersPage: React.FC = () => {
   const [selectedOrderBill, setSelectedOrderBill] = useState<BillItem | null>(null);
   const [loadingOrderBill, setLoadingOrderBill] = useState<boolean>(false);
   const [statusUpdateOrder, setStatusUpdateOrder] = useState<OrderItemResponseModel | null>(null);
-  const [newStatus, setNewStatus] = useState<OrderStatus>('CONFIRMED');
   const [newPaymentStatus, setNewPaymentStatus] = useState<PaymentStatus>('PAID');
-  const [cancelReason, setCancelReason] = useState<string>('');
   const [isUpdating, setIsUpdating] = useState(false);
-  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [confirmCompleteOrder, setConfirmCompleteOrder] = useState<OrderItemResponseModel | null>(null);
+  const [completingOrderIds, setCompletingOrderIds] = useState<Record<string, boolean>>({});
 
   // Create Order Modal State
   const [createOrderModalOpen, setCreateOrderModalOpen] = useState(false);
@@ -394,123 +388,80 @@ export const AdminOrdersPage: React.FC = () => {
     }
   };
 
-  // Open Status Update Modal with sanitized defaults
-  const handleOpenStatusModal = (order: OrderItemResponseModel) => {
+  // Open independent Payment Status modal
+  const handleOpenPaymentModal = (order: OrderItemResponseModel) => {
     setStatusUpdateOrder(order);
-    setNewStatus(order.order_status);
     setNewPaymentStatus(order.payment_status);
-    setCancelReason(order.cancellation_reason || '');
   };
 
-  const handleUpdateStatus = async (e: React.FormEvent) => {
+  const handleUpdatePaymentStatus = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!statusUpdateOrder) return;
 
-    const currentStatus = statusUpdateOrder.order_status;
-    const isTerminal = currentStatus === 'COMPLETED' || currentStatus === 'CANCELLED';
-
-    // 1. Validate controlled transitions strictly
-    if (newStatus !== currentStatus) {
-      if (isTerminal) {
-        toastError(
-          'Transition Rejected',
-          `Order #${statusUpdateOrder.id} is in terminal status (${currentStatus}) and cannot be transitioned.`
-        );
-        return;
-      }
-
-      const allowedNext = VALID_STATUS_TRANSITIONS[currentStatus] || [];
-      if (!allowedNext.includes(newStatus)) {
-        toastError(
-          'Invalid Status Transition',
-          `Transition from ${currentStatus} to ${newStatus} is strictly rejected. Permitted next: ${allowedNext.join(', ') || 'None'}`
-        );
-        return;
-      }
-    }
-
-    if (newStatus === 'CANCELLED' && statusUpdateOrder.order_status !== 'CANCELLED') {
-      setConfirmCancelOpen(true);
+    if (newPaymentStatus === statusUpdateOrder.payment_status) {
+      setStatusUpdateOrder(null);
       return;
     }
-    await executeStatusUpdate();
-  };
 
-  const executeStatusUpdate = async () => {
-    if (!statusUpdateOrder) return;
     setIsUpdating(true);
     try {
-      const currentStatus = statusUpdateOrder.order_status;
-      const currentPayment = statusUpdateOrder.payment_status;
-
-      // Restricted Fields Protection:
-      // _id, customer_id, tenant_id, restaurant_id, branch_id, and created_at
-      // are NEVER sent or modified here. Only controlled operational fields are provided.
-      const updatePayload: {
-        order_status?: OrderStatus;
-        payment_status?: PaymentStatus;
-        cancellation_reason?: string;
-      } = {};
-
-      if (newStatus !== currentStatus) {
-        updatePayload.order_status = newStatus;
-        if (newStatus === 'CANCELLED') {
-          updatePayload.cancellation_reason = cancelReason.trim() || 'Cancelled by staff/manager';
-        }
-      }
-
-      if (newPaymentStatus !== currentPayment) {
-        updatePayload.payment_status = newPaymentStatus;
-      }
-
-      if (Object.keys(updatePayload).length === 0) {
-        setStatusUpdateOrder(null);
-        setConfirmCancelOpen(false);
-        setIsUpdating(false);
-        return;
-      }
-
-      await dispatch(
+      const updated = await dispatch(
         updateOrder({
           orderId: statusUpdateOrder.id,
-          payload: updatePayload,
+          payload: {
+            payment_status: newPaymentStatus,
+          },
         })
       ).unwrap();
-      success('Order Updated Successfully', `Order #${statusUpdateOrder.id} updated.`);
+      success(
+        'Payment Status Updated',
+        `Payment status for Order #${statusUpdateOrder.id} updated to ${newPaymentStatus}.`
+      );
+      if (selectedOrder && selectedOrder.id === statusUpdateOrder.id) {
+        setSelectedOrder(updated);
+      }
       setStatusUpdateOrder(null);
-      setConfirmCancelOpen(false);
       loadOrders();
     } catch (e: any) {
-      toastError('Update Failed', typeof e === 'string' ? e : e?.message || 'Update failed');
+      toastError('Payment Update Failed', typeof e === 'string' ? e : e?.message || 'Update failed');
     } finally {
       setIsUpdating(false);
     }
   };
 
-  // Quick single-step forward transition
-  const handleQuickAdvanceStatus = async (order: OrderItemResponseModel, targetStatus: OrderStatus) => {
-    try {
-      const allowedNext = VALID_STATUS_TRANSITIONS[order.order_status] || [];
-      if (!allowedNext.includes(targetStatus)) {
-        toastError('Invalid Transition', `Cannot transition from ${order.order_status} to ${targetStatus}`);
-        return;
-      }
+  // Complete a PLACED order -> COMPLETED without modifying payment_status
+  const handleCompleteOrder = async (order: OrderItemResponseModel) => {
+    if (order.order_status !== 'PLACED' || completingOrderIds[order.id]) {
+      return;
+    }
 
-      await dispatch(
+    setCompletingOrderIds((prev) => ({ ...prev, [order.id]: true }));
+    try {
+      const updated = await dispatch(
         updateOrder({
           orderId: order.id,
           payload: {
-            order_status: targetStatus,
+            order_status: 'COMPLETED',
           },
         })
       ).unwrap();
-      success('Order Status Advanced', `Order #${order.id} is now ${targetStatus}.`);
+      success('Order Completed', `Order #${order.id} has been marked as COMPLETED.`);
       if (selectedOrder && selectedOrder.id === order.id) {
-        setSelectedOrder((prev) => (prev ? { ...prev, order_status: targetStatus } : null));
+        setSelectedOrder(updated);
       }
+      setConfirmCompleteOrder(null);
       loadOrders();
     } catch (err: any) {
-      toastError('Status Advance Failed', typeof err === 'string' ? err : err?.message || 'Advance failed');
+      toastError(
+        'Order Completion Failed',
+        typeof err === 'string' ? err : err?.message || 'Unable to mark order as COMPLETED.'
+      );
+    } finally {
+      setCompletingOrderIds((prev) => {
+        const next = { ...prev };
+        delete next[order.id];
+        return next;
+      });
     }
   };
 
@@ -628,7 +579,7 @@ export const AdminOrdersPage: React.FC = () => {
 
           {/* Status Pills */}
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-            {['ALL', 'PLACED', 'CONFIRMED', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'].map((st) => (
+            {['ALL', 'PLACED', 'COMPLETED'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -745,38 +696,28 @@ export const AdminOrdersPage: React.FC = () => {
                               <Eye className="w-3.5 h-3.5" />
                             </Button>
 
-                            {/* Quick Status Forward Progression */}
-                            {(() => {
-                              const nextSteps = VALID_STATUS_TRANSITIONS[order.order_status] || [];
-                              const forwardStep = nextSteps.find((s) => s !== 'CANCELLED');
-                              if (forwardStep) {
-                                return (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="px-2 py-1 text-[11px] h-7 text-primary hover:bg-primary/10 border border-primary/20"
-                                    onClick={() => handleQuickAdvanceStatus(order, forwardStep)}
-                                    title={`Advance to ${forwardStep}`}
-                                  >
-                                    <span className="font-semibold flex items-center gap-1">
-                                      <span>{forwardStep}</span>
-                                      <ArrowRight className="w-3 h-3" />
-                                    </span>
-                                  </Button>
-                                );
-                              }
-                              return null;
-                            })()}
-
-                            <Button
-                              variant="gold-outline"
-                              size="sm"
-                              className="px-2.5 py-1 text-[11px] h-7"
-                              onClick={() => handleOpenStatusModal(order)}
-                              title="Update Status / Payment"
-                            >
-                              <span>Update</span>
-                            </Button>
+                            {/* Order Workflow Action: PLACED -> COMPLETED */}
+                            {order.order_status === 'PLACED' ? (
+                              <Button
+                                variant="gold-outline"
+                                size="sm"
+                                className="px-2.5 py-1 text-[11px] h-7"
+                                disabled={Boolean(completingOrderIds[order.id])}
+                                onClick={() => setConfirmCompleteOrder(order)}
+                                title="Mark Order Completed"
+                              >
+                                <CheckCircle className="w-3 h-3" />
+                                <span>{completingOrderIds[order.id] ? 'COMPLETING...' : 'COMPLETE'}</span>
+                              </Button>
+                            ) : order.order_status === 'COMPLETED' ? (
+                              <span
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-success/10 text-success border border-success/25"
+                                title="Order completed"
+                              >
+                                <CheckCircle className="w-3 h-3" />
+                                <span>Completed</span>
+                              </span>
+                            ) : null}
 
                             <Button
                               variant="ghost"
@@ -1063,8 +1004,15 @@ export const AdminOrdersPage: React.FC = () => {
               </div>
               <div>
                 <span className="text-muted block">Payment:</span>
-                <div className="mt-1">
+                <div className="mt-1 flex items-center gap-2 flex-wrap">
                   <PaymentStatusBadge status={selectedOrder.payment_status} />
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPaymentModal(selectedOrder)}
+                    className="text-[11px] text-primary hover:underline cursor-pointer"
+                  >
+                    Update
+                  </button>
                 </div>
               </div>
               <div>
@@ -1104,7 +1052,12 @@ export const AdminOrdersPage: React.FC = () => {
               ) : (
                 <div className="flex items-center justify-between gap-1 overflow-x-auto py-1">
                   {ORDER_PROGRESSION_FLOW.map((step, idx) => {
-                    const stepIdx = ORDER_PROGRESSION_FLOW.indexOf(selectedOrder.order_status);
+                    const stepIdx =
+                      selectedOrder.order_status === 'COMPLETED'
+                        ? 1
+                        : selectedOrder.order_status === 'PLACED'
+                          ? 0
+                          : -1;
                     const isPassed = stepIdx >= idx;
                     const isCurrent = selectedOrder.order_status === step;
 
@@ -1143,27 +1096,29 @@ export const AdminOrdersPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Quick Next Transition Button */}
-              {(() => {
-                const nextOptions = VALID_STATUS_TRANSITIONS[selectedOrder.order_status] || [];
-                const nextStep = nextOptions.find((s) => s !== 'CANCELLED');
-                if (!nextStep) return null;
-
-                return (
-                  <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
-                    <span className="text-muted text-[11px]">Ready for kitchen advancement?</span>
-                    <Button
-                      variant="gold-outline"
-                      size="sm"
-                      onClick={() => handleQuickAdvanceStatus(selectedOrder, nextStep)}
-                      className="gap-1.5 text-xs py-1"
-                    >
-                      <span>Advance to {nextStep}</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </Button>
-                  </div>
-                );
-              })()}
+              {/* Order Completion Action (PLACED -> COMPLETED only) */}
+              {selectedOrder.order_status === 'PLACED' ? (
+                <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
+                  <span className="text-muted text-[11px]">Ready to finalize this order?</span>
+                  <Button
+                    variant="gold-outline"
+                    size="sm"
+                    disabled={Boolean(completingOrderIds[selectedOrder.id])}
+                    onClick={() => setConfirmCompleteOrder(selectedOrder)}
+                    className="gap-1.5 text-xs py-1"
+                  >
+                    <CheckCircle className="w-3.5 h-3.5" />
+                    <span>{completingOrderIds[selectedOrder.id] ? 'Completing...' : 'Complete Order'}</span>
+                  </Button>
+                </div>
+              ) : selectedOrder.order_status === 'COMPLETED' ? (
+                <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
+                  <span className="text-muted text-[11px]">Order lifecycle finalized</span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-success">
+                    <Lock className="w-3 h-3" /> Completed (Final Status)
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             <div className="space-y-3">
@@ -1242,142 +1197,74 @@ export const AdminOrdersPage: React.FC = () => {
         </Modal>
       )}
 
-      {/* Controlled Update Status Modal */}
-      {statusUpdateOrder && (() => {
-        const currentStatus = statusUpdateOrder.order_status;
-        const isTerminal = currentStatus === 'COMPLETED' || currentStatus === 'CANCELLED';
-        const allowedNext = VALID_STATUS_TRANSITIONS[currentStatus] || [];
+      {/* Independent Payment Status Modal */}
+      {statusUpdateOrder && (
+        <Modal
+          isOpen={!!statusUpdateOrder}
+          onClose={() => setStatusUpdateOrder(null)}
+          title={`Update Payment #${statusUpdateOrder.id}`}
+          subtitle="Update payment status independently of order lifecycle status"
+          maxWidth="md"
+        >
+          <form onSubmit={handleUpdatePaymentStatus} className="space-y-4">
+            <div className="rounded-xl border border-border bg-surface-secondary/60 p-3 flex items-center justify-between text-xs">
+              <span className="text-muted">Order Status:</span>
+              <OrderStatusBadge status={statusUpdateOrder.order_status} />
+            </div>
 
-        return (
-          <Modal
-            isOpen={!!statusUpdateOrder}
-            onClose={() => setStatusUpdateOrder(null)}
-            title={`Update Order #${statusUpdateOrder.id}`}
-            subtitle="Controlled lifecycle transitions and payment status synchronization"
-            maxWidth="md"
-          >
-            <form onSubmit={handleUpdateStatus} className="space-y-4">
-              {/* Controlled Transition Info Banner */}
-              <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 flex items-start gap-2.5 text-xs text-foreground/80">
-                <ShieldAlert className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-semibold text-primary">Controlled Lifecycle Transition Rules</p>
-                  <p className="text-[11px] text-muted">
-                    Transitions strictly follow: <span className="font-mono text-foreground font-medium">PLACED → CONFIRMED → PREPARING → READY → COMPLETED</span> (or <span className="text-danger font-medium">CANCELLED</span>). Invalid or backwards transitions are rejected.
-                  </p>
-                </div>
-              </div>
-
-              {/* Terminal State Warning */}
-              {isTerminal && (
-                <div className="rounded-xl border border-warning/30 bg-warning/10 p-3 flex items-start gap-2 text-xs text-warning">
-                  <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold block">Terminal Status Locked</span>
-                    <span>This order is already <strong>{currentStatus}</strong>. Order status transitions are locked and cannot be altered. You may still update payment status below if necessary.</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Kitchen Status Dropdown */}
-              <div className="space-y-1.5">
-                <label className="block text-xs uppercase tracking-wider font-medium text-muted flex items-center justify-between">
-                  <span>Kitchen Status</span>
-                  {isTerminal && (
-                    <span className="text-[10px] text-warning uppercase font-semibold flex items-center gap-1">
-                      <Lock className="w-3 h-3" /> Locked
-                    </span>
-                  )}
-                </label>
-                <select
-                  value={newStatus}
-                  onChange={(e) => setNewStatus(e.target.value as OrderStatus)}
-                  disabled={isTerminal}
-                  className="w-full bg-surface-secondary text-foreground text-sm rounded-xl px-3.5 py-3 border border-border focus:border-primary focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <option value={currentStatus}>
-                    {currentStatus} (Current Status)
+            {/* Payment Status Dropdown */}
+            <div className="space-y-1.5">
+              <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                Payment Status
+              </label>
+              <select
+                value={newPaymentStatus}
+                onChange={(e) => setNewPaymentStatus(e.target.value as PaymentStatus)}
+                className="w-full bg-surface-secondary text-foreground text-sm rounded-xl px-3.5 py-3 border border-border focus:border-primary focus:outline-none"
+              >
+                {PAYMENT_STATUS_OPTIONS.map((ps) => (
+                  <option key={ps} value={ps}>
+                    {ps}
                   </option>
-                  {!isTerminal &&
-                    allowedNext.map((st) => (
-                      <option key={st} value={st}>
-                        {st === 'CANCELLED' ? `❌ Cancel Order (${st})` : `➔ Advance to ${st}`}
-                      </option>
-                    ))}
-                </select>
-                <p className="text-[10px] text-muted">
-                  {isTerminal
-                    ? 'Orders in terminal status cannot be transitioned backwards or modified.'
-                    : `Permissible next transitions: ${allowedNext.length > 0 ? allowedNext.join(', ') : 'None'}`}
-                </p>
-              </div>
+                ))}
+              </select>
+            </div>
 
-              {/* Cancellation Reason (shown if CANCELLED is selected) */}
-              {newStatus === 'CANCELLED' && (
-                <div className="space-y-1.5 animate-fadeIn">
-                  <label className="block text-xs uppercase tracking-wider font-medium text-danger">
-                    Cancellation Reason *
-                  </label>
-                  <input
-                    type="text"
-                    value={cancelReason}
-                    onChange={(e) => setCancelReason(e.target.value)}
-                    placeholder="e.g. Customer request, guest no-show, kitchen shortage"
-                    className="w-full bg-surface-secondary text-foreground text-xs rounded-lg p-2.5 border border-danger/40 focus:border-danger focus:outline-none"
-                    required={newStatus === 'CANCELLED'}
-                  />
-                </div>
-              )}
+            {/* Restricted Fields Notice */}
+            <div className="rounded-lg bg-surface-secondary/60 p-2.5 border border-border/60 text-[11px] text-muted flex items-center gap-2">
+              <AlertCircle className="w-3.5 h-3.5 text-muted shrink-0" />
+              <span>
+                <strong>Independent Payment Control:</strong> Changing payment status does not alter order status or restricted audit fields.
+              </span>
+            </div>
 
-              {/* Payment Status Dropdown */}
-              <div className="space-y-1.5">
-                <label className="block text-xs uppercase tracking-wider font-medium text-muted">
-                  Payment Status
-                </label>
-                <select
-                  value={newPaymentStatus}
-                  onChange={(e) => setNewPaymentStatus(e.target.value as PaymentStatus)}
-                  className="w-full bg-surface-secondary text-foreground text-sm rounded-xl px-3.5 py-3 border border-border focus:border-primary focus:outline-none"
-                >
-                  {PAYMENT_STATUS_OPTIONS.map((ps) => (
-                    <option key={ps} value={ps}>
-                      {ps}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="pt-4 border-t border-border flex justify-end gap-3">
+              <Button type="button" variant="ghost" onClick={() => setStatusUpdateOrder(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" isLoading={isUpdating}>
+                Save Payment Status
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
-              {/* Restricted Fields Notice */}
-              <div className="rounded-lg bg-surface-secondary/60 p-2.5 border border-border/60 text-[11px] text-muted flex items-center gap-2">
-                <AlertCircle className="w-3.5 h-3.5 text-muted shrink-0" />
-                <span>
-                  <strong>Restricted Audit Fields:</strong> Order ID, Customer ID, Tenant ID, Restaurant ID, Branch ID, and Creation Timestamp cannot be altered.
-                </span>
-              </div>
-
-              <div className="pt-4 border-t border-border flex justify-end gap-3">
-                <Button type="button" variant="ghost" onClick={() => setStatusUpdateOrder(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" isLoading={isUpdating}>
-                  Save Updates
-                </Button>
-              </div>
-            </form>
-          </Modal>
-        );
-      })()}
-
-      {/* Confirm Order Cancellation */}
+      {/* Confirm Order Completion */}
       <ConfirmDialog
-        isOpen={confirmCancelOpen}
-        onClose={() => setConfirmCancelOpen(false)}
-        onConfirm={executeStatusUpdate}
-        title="Cancel Order"
-        description={`Are you sure you want to cancel Order #${statusUpdateOrder?.id}? This will notify the kitchen brigade and stop table preparation.`}
-        confirmText="Confirm Cancellation"
-        variant="danger"
-        isLoading={isUpdating}
+        isOpen={Boolean(confirmCompleteOrder)}
+        onClose={() => !completingOrderIds[confirmCompleteOrder?.id || ''] && setConfirmCompleteOrder(null)}
+        onConfirm={() => {
+          if (confirmCompleteOrder) {
+            return handleCompleteOrder(confirmCompleteOrder);
+          }
+        }}
+        title="Complete Order"
+        description={`Mark Order #${confirmCompleteOrder?.id || ''} as COMPLETED? Once completed, the order status cannot be reverted to PLACED. Payment status remains independent.`}
+        confirmText="Confirm Complete"
+        cancelText="Cancel"
+        variant="primary"
+        isLoading={Boolean(confirmCompleteOrder && completingOrderIds[confirmCompleteOrder.id])}
       />
     </div>
   );
