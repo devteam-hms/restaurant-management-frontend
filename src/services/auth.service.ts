@@ -48,7 +48,7 @@ export const authService = {
 
         // If user is staff/owner/admin, attempt to resolve their tenant organization from backend
         const isStaff = userObj.roles?.some((r) =>
-          ['OWNER', 'MANAGER', 'STAFF', 'TENANT_ADMIN', 'ADMIN'].includes(r.toUpperCase())
+          ['CUSTOMER', 'OWNER', 'MANAGER', 'STAFF', 'SUPER_ADMIN', 'SUPERADMIN'].includes(r.toUpperCase())
         );
 
         if (isStaff) {
@@ -122,7 +122,7 @@ export const authService = {
         keycloak_id: `kc-${identifier.split('@')[0]}`,
         email: identifier.includes('@') ? identifier : `${identifier}@rms.com`,
         username: identifier.split('@')[0],
-        roles: [staffRole, 'TENANT_ADMIN'],
+        roles: [staffRole, 'CUSTOMER'],
         name: staffName,
         tenant_id: tenant_id,
         tenant_name: tenant_name,

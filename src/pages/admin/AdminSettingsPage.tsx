@@ -314,7 +314,7 @@ export const AdminSettingsPage: React.FC = () => {
                     </span>
                   ))
                 ) : (
-                  <span className="text-muted font-mono">OWNER, TENANT_ADMIN</span>
+                  <span className="text-muted font-mono">CUSTOMER, OWNER</span>
                 )}
               </div>
             </div>

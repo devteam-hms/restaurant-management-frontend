@@ -1,5 +1,6 @@
 export enum RoleEnum {
   SUPER_ADMIN = "SUPER_ADMIN",
+  CUSTOMER = "CUSTOMER",
   OWNER = "OWNER",
   MANAGER = "MANAGER",
   STAFF = "STAFF",

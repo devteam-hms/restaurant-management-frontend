@@ -39,7 +39,7 @@ export const Navbar: React.FC = () => {
       return;
     }
     const hasAdmin = user.roles.some((r) =>
-      ['OWNER', 'MANAGER', 'SUPER_ADMIN', 'TENANT_ADMIN'].includes(r.toUpperCase())
+      ['CUSTOMER', 'OWNER', 'MANAGER', 'STAFF', 'SUPER_ADMIN'].includes(r.toUpperCase())
     );
     if (hasAdmin) {
       navigate('/admin');

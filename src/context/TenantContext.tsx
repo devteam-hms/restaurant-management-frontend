@@ -34,7 +34,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isAuthenticated) return null;
 
       const hasAdminRole = user?.roles?.some((r) =>
-        ['OWNER', 'MANAGER', 'STAFF', 'TENANT_ADMIN', 'ADMIN'].includes(r.toUpperCase())
+        ['CUSTOMER', 'OWNER', 'MANAGER', 'STAFF', 'SUPER_ADMIN', 'SUPERADMIN'].includes(r.toUpperCase())
       );
 
       if (!hasAdminRole) {
@@ -92,6 +92,31 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
 
+        try {
+          const orgsRes = await tenantService.getAllOrganizations(1, 10);
+          if (orgsRes.items && orgsRes.items.length > 0) {
+            const org = orgsRes.items[0];
+            setOrganization(org);
+            const bridged: TenantItem = {
+              tenant_id: org.id,
+              tenant_name: org.name,
+              created_at: org.createdAt || new Date().toISOString(),
+              updated_at: org.updatedAt || new Date().toISOString(),
+            };
+            setTenant(bridged);
+            TokenStorage.setCurrentTenantId(org.id);
+            if (user && (user.tenant_id !== org.id || user.tenant_name !== org.name)) {
+              updateCurrentUserProfile({
+                tenant_id: org.id,
+                tenant_name: org.name,
+              });
+            }
+            return bridged;
+          }
+        } catch {
+          // Enterprise organization lookup not available for this account; continue cleanly
+        }
+
         setTenant(null);
         setOrganization(null);
         return null;
@@ -119,7 +144,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const isStaffOrAdmin = user.roles.some((r) =>
-      ['OWNER', 'MANAGER', 'STAFF', 'TENANT_ADMIN', 'ADMIN'].includes(r.toUpperCase())
+      ['CUSTOMER', 'OWNER', 'MANAGER', 'STAFF', 'SUPER_ADMIN', 'SUPERADMIN'].includes(r.toUpperCase())
     );
 
     if (isStaffOrAdmin) {

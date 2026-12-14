@@ -171,7 +171,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (roleType === 'admin' && !isTenantAdmin(authUser.roles)) {
           TokenStorage.clearAll();
           throw new Error(
-            'Access Denied: Your account does not have Staff, Manager, or Owner permissions for the Admin Portal.'
+            'Access Denied: Your account does not have Customer (Tenant Admin), Owner, Manager, or Staff permissions for the Admin Portal.'
           );
         }
         if (roleType === 'customer' && !isCustomerAuthorized(authUser.roles)) {
