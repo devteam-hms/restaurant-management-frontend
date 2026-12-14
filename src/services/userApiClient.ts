@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { TokenStorage } from '@/lib/token-storage';
+import { ensureFreshAccessToken, isTokenExpiredOrExpiring } from '@/lib/jwt';
 import { TokenResponse } from '@/types/auth';
 
 export const USER_API_BASE_URL =
@@ -45,8 +46,8 @@ const flushUserRefreshQueue = (error: unknown, newToken: string | null = null) =
 };
 
 userApiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const token = TokenStorage.getAccessToken();
+  async (config: InternalAxiosRequestConfig) => {
+    const token = await ensureFreshAccessToken(AUTH_REFRESH_BASE_URL);
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -77,7 +78,9 @@ userApiClient.interceptors.response.use(
     }
 
     const status = error.response?.status;
-    if (status === 401 && !originalRequest._userRetry) {
+    const corsMaskedExpiredAuth =
+      !error.response && isTokenExpiredOrExpiring(TokenStorage.getAccessToken());
+    if ((status === 401 || corsMaskedExpiredAuth) && !originalRequest._userRetry) {
       if (isUserTokenRefreshing) {
         return new Promise((resolve, reject) => {
           userRefreshQueue.push({

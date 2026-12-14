@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { TokenStorage } from '@/lib/token-storage';
+import { ensureFreshAccessToken } from '@/lib/jwt';
 import { TokenResponse } from '@/types/auth';
 
 export const API_BASE_URL =
@@ -66,10 +67,18 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = [];
 };
 
-// Request Interceptor: attach Bearer access token
+// Request Interceptor: attach Bearer access token (proactively refreshing expired tokens)
 apiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const token = TokenStorage.getAccessToken();
+  async (config: InternalAxiosRequestConfig) => {
+    const url = config.url || '';
+    const isAuthEndpoint =
+      url.includes('/auth/login') ||
+      url.includes('/auth/refresh') ||
+      url.includes('/tenants/signup');
+
+    const token = isAuthEndpoint
+      ? TokenStorage.getAccessToken()
+      : await ensureFreshAccessToken(API_BASE_URL);
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }

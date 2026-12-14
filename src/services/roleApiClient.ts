@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { TokenStorage } from '@/lib/token-storage';
+import { ensureFreshAccessToken, isTokenExpiredOrExpiring } from '@/lib/jwt';
 import { TokenResponse } from '@/types/auth';
 import { RoleApiResponse } from '@/types/role';
 
@@ -39,10 +40,10 @@ const flushRoleRefreshQueue = (error: unknown, newToken: string | null = null) =
   roleRefreshQueue = [];
 };
 
-// Isolated request interceptor: attach authenticated user's Bearer access token
+// Isolated request interceptor: proactively refresh expiring tokens & attach Bearer token
 roleApiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const token = TokenStorage.getAccessToken();
+  async (config: InternalAxiosRequestConfig) => {
+    const token = await ensureFreshAccessToken(AUTH_REFRESH_BASE_URL);
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -74,7 +75,9 @@ roleApiClient.interceptors.response.use(
     }
 
     const status = error.response?.status;
-    if (status === 401 && !originalRequest._roleRetry) {
+    const corsMaskedExpiredAuth =
+      !error.response && isTokenExpiredOrExpiring(TokenStorage.getAccessToken());
+    if ((status === 401 || corsMaskedExpiredAuth) && !originalRequest._roleRetry) {
       if (isRoleTokenRefreshing) {
         return new Promise((resolve, reject) => {
           roleRefreshQueue.push({
@@ -200,7 +203,7 @@ export function extractRoleApiErrorMessage(
       return 'Role service request timed out. Please verify your connection and retry.';
     }
     if (error.code === 'ERR_NETWORK' || !error.response) {
-      return 'Unable to connect to the Role Management service. Please check your network connection.';
+      return 'Unable to reach Role Management service or authorization was blocked by the server (CORS / 401). Please sign in again or verify Role service access.';
     }
   }
 

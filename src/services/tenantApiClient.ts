@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { TokenStorage } from '@/lib/token-storage';
+import { ensureFreshAccessToken, isTokenExpiredOrExpiring } from '@/lib/jwt';
 import { TokenResponse } from '@/types/auth';
 
 export const TENANT_API_BASE_URL =
@@ -50,7 +51,7 @@ const flushTenantRefreshQueue = (error: unknown, newToken: string | null = null)
 };
 
 tenantApiClient.interceptors.request.use(
-  (config: TenantRequestConfig) => {
+  async (config: TenantRequestConfig) => {
     // Public registration must NOT automatically attach stale/unrelated user tokens
     if (config._skipAuth) {
       if (config.headers && 'Authorization' in config.headers) {
@@ -59,7 +60,7 @@ tenantApiClient.interceptors.request.use(
       return config;
     }
 
-    const token = TokenStorage.getAccessToken();
+    const token = await ensureFreshAccessToken(AUTH_REFRESH_BASE_URL);
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -95,7 +96,11 @@ tenantApiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    if (status === 401 && !originalRequest._tenantRetry) {
+    const corsMaskedExpiredAuth =
+      !error.response &&
+      !originalRequest._skipAuth &&
+      isTokenExpiredOrExpiring(TokenStorage.getAccessToken());
+    if ((status === 401 || corsMaskedExpiredAuth) && !originalRequest._tenantRetry) {
       if (isTenantTokenRefreshing) {
         return new Promise((resolve, reject) => {
           tenantRefreshQueue.push({

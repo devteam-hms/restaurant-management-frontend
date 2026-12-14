@@ -2,11 +2,14 @@ import React from 'react';
 import { render, screen, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import axios from 'axios';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { TenantProvider, useTenant } from '@/context/TenantContext';
 import { TokenStorage } from '@/lib/token-storage';
+import { isTokenExpiredOrExpiring } from '@/lib/jwt';
 import { authService } from '@/services/auth.service';
 import { rmsTenantService } from '@/services/rmsTenant.service';
+import { roleApiClient } from '@/services/roleApiClient';
 import { tenantService } from '@/services/tenant.service';
 import { userService } from '@/services/user.service';
 import { isTenantAdmin, isCustomerAuthorized, isOwner, hasPermission, normalizeRoles } from '@/lib/permissions';
@@ -222,6 +225,53 @@ describe('Session synchronization and portal access', () => {
         });
         expect(getOrgByIdSpy).toHaveBeenCalledWith('org-sneha-99');
         expect(getAllOrgsSpy).not.toHaveBeenCalled();
+    });
+
+    it('proactively refreshes an expired JWT before calling roleApiClient endpoints', async () => {
+        const makeJwtWithExp = (expSeconds: number) => {
+            const hdr = btoa(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+            const pay = btoa(JSON.stringify({ sub: 'kc-1', exp: expSeconds }));
+            return `${hdr}.${pay}.sig`;
+        };
+        const expiredJwt = makeJwtWithExp(Math.floor(Date.now() / 1000) - 120);
+        const freshJwt = makeJwtWithExp(Math.floor(Date.now() / 1000) + 600);
+
+        expect(isTokenExpiredOrExpiring(expiredJwt)).toBe(true);
+        expect(isTokenExpiredOrExpiring(freshJwt)).toBe(false);
+        expect(isTokenExpiredOrExpiring('opaque-test-token')).toBe(false);
+
+        TokenStorage.setAccessToken(expiredJwt);
+        TokenStorage.setRefreshToken('valid-refresh-tok');
+
+        const refreshSpy = vi.spyOn(axios, 'post').mockResolvedValue({
+            data: {
+                access_token: freshJwt,
+                refresh_token: 'rotated-refresh-tok',
+                token_type: 'Bearer',
+                expires_in: 600,
+            },
+        });
+
+        const defaultAdapter = roleApiClient.defaults.adapter;
+        let seenAuthHeader = '';
+        roleApiClient.defaults.adapter = async (config) => {
+            seenAuthHeader = String(config.headers?.Authorization || '');
+            return { data: { status: 'success', data: { id: 'role-1' } }, status: 201, statusText: 'Created', headers: {}, config };
+        };
+
+        try {
+            await roleApiClient.post('/roles/tenant', {
+                name: 'MANAGER',
+                description: 'Can Manage User',
+                userType: 'TENANT_USER',
+                permissions: ['MANAGE_USER'],
+            });
+            expect(refreshSpy).toHaveBeenCalledTimes(1);
+            expect(seenAuthHeader).toBe(`Bearer ${freshJwt}`);
+            expect(TokenStorage.getAccessToken()).toBe(freshJwt);
+        } finally {
+            roleApiClient.defaults.adapter = defaultAdapter;
+        }
     });
 });
 
