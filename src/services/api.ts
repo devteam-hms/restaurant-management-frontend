@@ -1,4 +1,4 @@
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { TokenStorage } from '@/lib/token-storage';
 import { TokenResponse } from '@/types/auth';
 
@@ -12,6 +12,42 @@ export const apiClient = axios.create({
   },
   timeout: 25000,
 });
+
+// Coalesce concurrent identical in-flight GET requests (e.g. StrictMode double-mounts)
+const inFlightGetRequests = new Map<string, Promise<any>>();
+
+const serializeParams = (params: unknown): string => {
+  if (!params || typeof params !== 'object') {
+    return params ? String(params) : '';
+  }
+  const entries = Object.entries(params as Record<string, unknown>)
+    .filter(([, value]) => value !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(entries);
+};
+
+const buildGetDedupKey = (url: string, config?: AxiosRequestConfig): string => {
+  const token = TokenStorage.getAccessToken() || '';
+  const responseType = config?.responseType || '';
+  return `${url}|${serializeParams(config?.params)}|${responseType}|${token.slice(-16)}`;
+};
+
+const originalGet = apiClient.get.bind(apiClient);
+apiClient.get = ((url: string, config?: AxiosRequestConfig) => {
+  if (config?.signal) {
+    return originalGet(url, config);
+  }
+  const key = buildGetDedupKey(url, config);
+  const existing = inFlightGetRequests.get(key);
+  if (existing) {
+    return existing;
+  }
+  const requestPromise = originalGet(url, config).finally(() => {
+    inFlightGetRequests.delete(key);
+  });
+  inFlightGetRequests.set(key, requestPromise);
+  return requestPromise;
+}) as typeof apiClient.get;
 
 let isRefreshing = false;
 let failedQueue: Array<{

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Receipt,
@@ -87,7 +87,13 @@ export const AdminBillsPage: React.FC = () => {
     return allBranches.find((b) => b.branch_id === branchId) || branches.find((b) => b.branch_id === branchId);
   };
 
+  const pollInFlightRef = useRef(false);
+
   const loadData = async (silent = false) => {
+    if (silent && (pollInFlightRef.current || document.hidden)) {
+      return;
+    }
+    pollInFlightRef.current = true;
     if (silent) {
       setIsRefreshing(true);
     }
@@ -96,15 +102,13 @@ export const AdminBillsPage: React.FC = () => {
       await Promise.all([
         dispatch(fetchBills({ limit: 100 })),
         dispatch(fetchOrders({ limit: 100 })),
-        dispatch(fetchRestaurants({ page: 1, limit: 100 })),
-        dispatch(fetchBranches({ limit: 100 })),
-        dispatch(fetchTaxes()),
       ]);
     } catch (e: any) {
       if (!silent) {
         toastError('Failed to load billing data', typeof e === 'string' ? e : e?.message || 'Error');
       }
     } finally {
+      pollInFlightRef.current = false;
       setIsRefreshing(false);
     }
   };
@@ -116,11 +120,18 @@ export const AdminBillsPage: React.FC = () => {
   }, [orders, selectedOrderId]);
 
   useEffect(() => {
+    // Load static reference metadata once on mount and poll only bills & orders
+    Promise.all([
+      dispatch(fetchRestaurants({ page: 1, limit: 100 })),
+      dispatch(fetchTaxes()),
+    ]).catch(() => {
+      // Handled per-slice
+    });
     loadData();
-    // Live polling every 8s so newly generated bills sync automatically
+
     const interval = setInterval(() => {
       loadData(true);
-    }, 8000);
+    }, 20000);
     return () => clearInterval(interval);
   }, []);
 
@@ -381,8 +392,8 @@ export const AdminBillsPage: React.FC = () => {
                 key={st}
                 onClick={() => setPaymentStatusFilter(st)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all whitespace-nowrap ${paymentStatusFilter === st
-                    ? 'bg-primary text-background font-semibold shadow-gold-glow'
-                    : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
+                  ? 'bg-primary text-background font-semibold shadow-gold-glow'
+                  : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
                   }`}
               >
                 {st}
@@ -798,14 +809,14 @@ export const AdminBillsPage: React.FC = () => {
                 <span>Subtotal</span>
                 <span className="font-mono text-foreground">{formatCurrency(selectedBill.subtotal)}</span>
               </div>
-                { Number(selectedBill.manual_discount ?? 0) > 0 && (
-                  <div className="flex justify-between text-success">
-                    <span>Privilege Discount</span>
-                    <span className="font-mono font-semibold">
-                      -{formatCurrency(Number(selectedBill.manual_discount ?? 0))}
-                    </span>
-                  </div>
-                )}
+              {Number(selectedBill.manual_discount ?? 0) > 0 && (
+                <div className="flex justify-between text-success">
+                  <span>Privilege Discount</span>
+                  <span className="font-mono font-semibold">
+                    -{formatCurrency(Number(selectedBill.manual_discount ?? 0))}
+                  </span>
+                </div>
+              )}
               {Number(selectedBill.loyalty_points_redeemed ?? 0) > 0 && (
                 <div className="flex justify-between text-primary">
                   <span>Loyalty Discount ({selectedBill.loyalty_points_redeemed} pts)</span>
