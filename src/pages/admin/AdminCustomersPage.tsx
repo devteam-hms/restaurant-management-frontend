@@ -31,7 +31,7 @@ export const AdminCustomersPage: React.FC = () => {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteFullName, setInviteFullName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'CUSTOMER' | 'STAFF' | 'MANAGER'>('CUSTOMER');
+  const [inviteRole, setInviteRole] = useState<'END_USER' | 'STAFF' | 'MANAGER'>('END_USER');
   const [inviteRestaurantId, setInviteRestaurantId] = useState('');
   const [inviteBranchId, setInviteBranchId] = useState('');
   const [restaurants, setRestaurants] = useState<RestaurantItem[]>([]);
@@ -217,7 +217,7 @@ export const AdminCustomersPage: React.FC = () => {
       setInviteModalOpen(false);
       setInviteFullName('');
       setInviteEmail('');
-      setInviteRole('CUSTOMER');
+      setInviteRole('END_USER');
       setInviteRestaurantId('');
       setInviteBranchId('');
     } catch (e: any) {
@@ -362,12 +362,12 @@ export const AdminCustomersPage: React.FC = () => {
               onChange={(e) => setInviteRole(e.target.value as any)}
               className="w-full bg-surface-secondary text-foreground text-sm rounded-xl px-3.5 py-3 border border-border focus:border-primary focus:outline-none cursor-pointer"
             >
-              <option value="CUSTOMER">CUSTOMER (Guest Dining Portal)</option>
+              <option value="END_USER">END_USER (Guest Dining Portal)</option>
               <option value="STAFF">STAFF (Floor Operations & Terminal)</option>
               <option value="MANAGER">MANAGER (Branch & Menu Management)</option>
             </select>
             <p className="text-[11px] text-muted">
-              {inviteRole === 'CUSTOMER' && 'Access limited to ordering, table bookings, and bill history.'}
+              {inviteRole === 'END_USER' && 'Access limited to ordering, table bookings, and bill history.'}
               {inviteRole === 'STAFF' && 'Access to live kitchen ticket display, terminal orders, and bill settlements.'}
               {inviteRole === 'MANAGER' && 'Full branch management, regional menu management, and operational controls.'}
             </p>

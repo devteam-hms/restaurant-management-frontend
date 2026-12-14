@@ -144,7 +144,7 @@ export const Navbar: React.FC = () => {
                       <p className="text-[11px] text-muted truncate">{user.email}</p>
                       <div className="mt-1">
                         <span className="text-[9px] uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                          {user.roles[0] || 'CUSTOMER'}
+                          {user.roles[0] || 'END_USER'}
                         </span>
                       </div>
                     </div>

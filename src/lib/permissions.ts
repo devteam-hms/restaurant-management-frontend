@@ -104,7 +104,7 @@ export const ROLE_PERMISSIONS: Record<RoleEnum, PermissionEnum[]> = {
     PermissionEnum.CANCEL_BILL,
     PermissionEnum.VIEW_TAX,
   ],
-  [RoleEnum.CUSTOMER]: [
+  [RoleEnum.END_USER]: [
     PermissionEnum.VIEW_PROFILE,
     PermissionEnum.VIEW_MENU,
     PermissionEnum.CREATE_ORDER,
@@ -177,7 +177,7 @@ export function normalizeRoles(
     'TENANT_ADMIN',
     'MANAGER',
     'STAFF',
-    'CUSTOMER',
+    'END_USER',
   ];
   result.sort((a, b) => {
     const idxA = rolePriority.indexOf(a.toUpperCase());
@@ -210,7 +210,7 @@ export function isStaff(roles: string[] | undefined | null): boolean {
 }
 
 export function isCustomer(roles: string[] | undefined | null): boolean {
-  return hasRole(roles, RoleEnum.CUSTOMER);
+  return hasRole(roles, RoleEnum.END_USER);
 }
 
 export function isTenantAdmin(roles: string[] | undefined | null): boolean {
@@ -221,6 +221,6 @@ export function isTenantAdmin(roles: string[] | undefined | null): boolean {
 
 export function isCustomerAuthorized(roles: string[] | undefined | null): boolean {
   if (!roles || roles.length === 0) return false;
-  return roles.some((r) => r.toUpperCase() === 'CUSTOMER');
+  return roles.some((r) => r.toUpperCase() === RoleEnum.END_USER);
 }
 

@@ -3,7 +3,7 @@ export enum RoleEnum {
   OWNER = "OWNER",
   MANAGER = "MANAGER",
   STAFF = "STAFF",
-  CUSTOMER = "CUSTOMER",
+  END_USER = "END_USER",
 }
 
 export enum PermissionEnum {

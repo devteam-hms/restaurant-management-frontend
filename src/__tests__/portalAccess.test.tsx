@@ -70,13 +70,17 @@ describe('Session synchronization and portal access', () => {
         );
     });
 
-    it('allows tenant admins and blocks CUSTOMER accounts from Admin Portal access', () => {
+    it('allows tenant admins and blocks END_USER accounts from Admin Portal access', () => {
         expect(isTenantAdmin(['OWNER'])).toBe(true);
         expect(isTenantAdmin(['MANAGER'])).toBe(true);
+        expect(isTenantAdmin(['STAFF'])).toBe(true);
         expect(isTenantAdmin(['TENANT_ADMIN'])).toBe(true);
-        expect(isTenantAdmin(['CUSTOMER'])).toBe(false);
-        expect(isCustomerAuthorized(['CUSTOMER'])).toBe(true);
+        expect(isTenantAdmin(['END_USER'])).toBe(false);
+        expect(isCustomerAuthorized(['END_USER'])).toBe(true);
         expect(isCustomerAuthorized(['OWNER'])).toBe(false);
+        // Legacy CUSTOMER tokens must fail closed and not silently gain portal access
+        expect(isTenantAdmin(['CUSTOMER'])).toBe(false);
+        expect(isCustomerAuthorized(['CUSTOMER'])).toBe(false);
     });
 });
 

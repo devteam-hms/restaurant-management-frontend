@@ -193,7 +193,7 @@ export const CustomerRegisterPage: React.FC = () => {
       navigate('/login', {
         state: {
           prefillEmail: verifiedInvite.email,
-          role: verifiedInvite.role === 'CUSTOMER' ? 'customer' : 'admin',
+          role: verifiedInvite.role.toUpperCase() === 'END_USER' ? 'customer' : 'admin',
         },
       });
       return;
@@ -217,7 +217,7 @@ export const CustomerRegisterPage: React.FC = () => {
         navigate('/login', {
           state: {
             prefillEmail: result.email || email.trim().toLowerCase(),
-        role: (result.role || 'CUSTOMER').toUpperCase() === 'CUSTOMER' ? 'customer' : 'admin',
+        role: (result.role || 'END_USER').toUpperCase() === 'END_USER' ? 'customer' : 'admin',
       },
       });
   } catch (err: any) {
@@ -231,7 +231,7 @@ export const CustomerRegisterPage: React.FC = () => {
 };
 
 const isStaffOrManager =
-  verifiedInvite && verifiedInvite.role.toUpperCase() !== 'CUSTOMER';
+  verifiedInvite && verifiedInvite.role.toUpperCase() !== 'END_USER';
 const inviteUnavailable =
   Boolean(verifiedInvite) &&
   (verifiedInvite!.is_expired ||
@@ -378,7 +378,7 @@ return (
                     navigate('/login', {
                       state: {
                         prefillEmail: verifiedInvite.email,
-                        role: verifiedInvite.role === 'CUSTOMER' ? 'customer' : 'admin',
+                        role: verifiedInvite.role.toUpperCase() === 'END_USER' ? 'customer' : 'admin',
                       },
                     })
                   }

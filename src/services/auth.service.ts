@@ -151,7 +151,7 @@ export const authService = {
         keycloak_id: `kc-${customer.id}`,
         email: customer.email,
         username: customer.name.toLowerCase().replace(/\s+/g, '.'),
-        roles: ['CUSTOMER'],
+        roles: ['END_USER'],
         name: customer.name,
         avatar: customer.avatar,
       };

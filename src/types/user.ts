@@ -32,7 +32,7 @@ export interface ManagedUserItem {
   tenant_id: string;
   name: string;
   email: string;
-  role: 'MANAGER' | 'STAFF' | 'CUSTOMER' | 'OWNER' | string;
+  role: 'MANAGER' | 'STAFF' | 'END_USER' | 'OWNER' | string;
   invitation_status: 'INVITED' | 'PENDING' | 'ACCEPTED' | 'FAILED' | 'EXPIRED' | string;
   delivery_status: 'PENDING' | 'SENT' | 'FAILED' | string;
   delivery_error?: string | null;
@@ -73,7 +73,7 @@ export interface GetManagedUsersParams {
 export interface InviteUserPayload {
   full_name: string;
   email: string;
-  role: 'MANAGER' | 'STAFF' | 'CUSTOMER';
+  role: 'MANAGER' | 'STAFF' | 'END_USER';
   restaurant_id?: string;
   branch_id?: string;
 }

@@ -81,7 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               email: payload.email || null,
               username: payload.preferred_username || null,
               name: payload.name || payload.preferred_username || (payload.email ? payload.email.split('@')[0] : 'Customer'),
-              roles: allRoles.length ? allRoles : ['CUSTOMER'],
+              roles: allRoles.length ? allRoles : ['END_USER'],
             };
             TokenStorage.setUser(userObj);
           }
