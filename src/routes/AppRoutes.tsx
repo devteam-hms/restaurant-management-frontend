@@ -12,7 +12,7 @@ import { RestaurantDetailPage } from '@/pages/public/RestaurantDetailPage';
 import { RoleSelectionLoginPage } from '@/pages/auth/RoleSelectionLoginPage';
 import { RegisterSelectionPage } from '@/pages/auth/RegisterSelectionPage';
 import { CustomerRegisterPage } from '@/pages/auth/CustomerRegisterPage';
-import { OwnerRegisterPage } from '@/pages/auth/OwnerRegisterPage';
+import { TenantRegistrationPage } from '@/pages/auth/TenantRegistrationPage';
 
 // Customer Pages
 import { CustomerOverviewPage } from '@/pages/customer/CustomerOverviewPage';
@@ -49,7 +49,9 @@ export const AppRoutes: React.FC = () => {
       <Route path="/register" element={<RegisterSelectionPage />} />
       <Route path="/register/customer" element={<CustomerRegisterPage />} />
       <Route path="/accept-invitation" element={<CustomerRegisterPage />} />
-      <Route path="/register/owner" element={<OwnerRegisterPage />} />
+      <Route path="/register/owner" element={<TenantRegistrationPage />} />
+      <Route path="/register/organization" element={<TenantRegistrationPage />} />
+      <Route path="/register/tenant" element={<TenantRegistrationPage />} />
 
       {/* Customer Portal (Protected) */}
       <Route

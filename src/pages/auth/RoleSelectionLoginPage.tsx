@@ -80,8 +80,9 @@ export const RoleSelectionLoginPage: React.FC = () => {
         selectedRole
       );
 
-      // Security check passed; redirect to appropriate portal
-      const from = (location.state as any)?.from?.pathname;
+      // Security check passed; redirect to requested onboarding route or portal home
+      const state = location.state as any;
+      const from = state?.from?.pathname || state?.postLoginRedirect;
       if (from && from !== '/login') {
         navigate(from, { replace: true });
       } else {

@@ -9,7 +9,7 @@ import {
 } from '@/types/auth';
 import { TokenStorage } from '@/lib/token-storage';
 import { normalizeRoles } from '@/lib/permissions';
-import { tenantService } from './tenant.service';
+import { rmsTenantService } from './rmsTenant.service';
 import { INITIAL_CUSTOMERS, INITIAL_STAFF_USERS } from './mockData';
 
 export const authService = {
@@ -53,7 +53,7 @@ export const authService = {
 
         if (isStaff) {
           try {
-            const tenantRes = await tenantService.getTenants({ page: 1, limit: 1 });
+            const tenantRes = await rmsTenantService.getTenants({ page: 1, limit: 1 });
             if (tenantRes.data && tenantRes.data.length > 0) {
               const activeTenant = tenantRes.data[0];
               userObj = {
@@ -223,7 +223,7 @@ export const authService = {
    */
   logout(): void {
     TokenStorage.clearAll();
-    tenantService.clearAllTenantData();
+    rmsTenantService.clearAllTenantData();
   },
 
   /**

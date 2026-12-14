@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { TenantItem, TenantUpdatePayload } from '@/types/tenant';
+import { OrganizationTenant, TenantItem, TenantUpdatePayload } from '@/types/tenant';
+import { rmsTenantService } from '@/services/rmsTenant.service';
 import { tenantService } from '@/services/tenant.service';
 import { useAuth } from './AuthContext';
 import { TokenStorage } from '@/lib/token-storage';
@@ -8,6 +9,7 @@ import { extractErrorMessage } from '@/utils/apiError';
 
 interface TenantContextValue {
   tenant: TenantItem | null;
+  organization: OrganizationTenant | null;
   tenantId: string | null;
   isLoading: boolean;
   error: string | null;
@@ -20,6 +22,7 @@ const TenantContext = createContext<TenantContextValue | null>(null);
 export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated, updateCurrentUserProfile } = useAuth();
   const [tenant, setTenant] = useState<TenantItem | null>(null);
+  const [organization, setOrganization] = useState<OrganizationTenant | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +46,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setError(null);
 
       try {
-        const listRes = await tenantService.getTenants({ limit: 50 });
+        const listRes = await rmsTenantService.getTenants({ limit: 50 });
         if (listRes.data && listRes.data.length > 0) {
           const savedId = targetTenantId || user?.tenant_id || TokenStorage.getCurrentTenantId();
           const matched = (savedId && listRes.data.find(t => t.tenant_id === savedId)) || listRes.data[0];
@@ -57,18 +60,40 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               tenant_name: matched.tenant_name,
             });
           }
+
+          // Opportunistically load enterprise organization profile via isolated tenantApiClient
+          tenantService
+            .getOrganizationById(matched.tenant_id)
+            .then((org) => setOrganization(org))
+            .catch(() => setOrganization(null));
+
           return matched;
         }
 
-        // If no tenants found from backend, try getTenantById if ID is known
+        // If no tenants found from RMS backend, resolve authenticated tenant_id strictly from user/session
         const fallbackId = targetTenantId || user?.tenant_id || TokenStorage.getCurrentTenantId();
         if (fallbackId) {
-          const single = await tenantService.getTenantById(fallbackId);
-          setTenant(single);
-          return single;
+          try {
+            const single = await rmsTenantService.getTenantById(fallbackId);
+            setTenant(single);
+            return single;
+          } catch {
+            // Fall back cleanly to enterprise tenant API when authenticated ID belongs to it
+            const org = await tenantService.getOrganizationById(fallbackId);
+            setOrganization(org);
+            const bridged: TenantItem = {
+              tenant_id: org.id,
+              tenant_name: org.name,
+              created_at: org.createdAt || new Date().toISOString(),
+              updated_at: org.updatedAt || new Date().toISOString(),
+            };
+            setTenant(bridged);
+            return bridged;
+          }
         }
 
         setTenant(null);
+        setOrganization(null);
         return null;
       } catch (err: any) {
         const msg = extractErrorMessage(err, 'Failed to retrieve tenant organization details');
@@ -86,9 +111,10 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!isAuthenticated || !user) {
       setTenant(null);
+      setOrganization(null);
       setError(null);
       setIsLoading(false);
-      tenantService.clearAllTenantData();
+      rmsTenantService.clearAllTenantData();
       return;
     }
 
@@ -116,7 +142,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setIsLoading(true);
       try {
-        const updated = await tenantService.updateTenant(targetId, payload);
+        const updated = await rmsTenantService.updateTenant(targetId, payload);
         setTenant(updated);
         updateCurrentUserProfile({ tenant_name: updated.tenant_name });
         return updated;
@@ -135,6 +161,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     <TenantContext.Provider
       value={{
         tenant,
+        organization,
         tenantId: activeTenantId,
         isLoading,
         error,
