@@ -1,5 +1,6 @@
 import { roleApiClient, extractRoleApiErrorMessage } from './roleApiClient';
 import { TokenStorage } from '@/lib/token-storage';
+import { extractTenantClaimsFromToken } from '@/lib/jwt';
 import {
   CreateRolePayload,
   FeatureGroup,
@@ -164,6 +165,42 @@ export function clearFeaturesCache(): void {
  * API service for Custom Role Management and Dynamic Features Catalog.
  * Every request uses the isolated `roleApiClient` exclusively.
  */
+function resolveActiveTenantId(tenantId?: string | null): string {
+  const candidates = [
+    tenantId,
+    TokenStorage.getCurrentTenantId(),
+    TokenStorage.getUser()?.tenant_id,
+    extractTenantClaimsFromToken(TokenStorage.getAccessToken()).tenantId,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return '';
+}
+
+function isEmptyRoleListErrorMessage(message: string): boolean {
+  return /\b(?:role|roles)\s+not\s+found\b/i.test(message) || /\bno\s+roles?\s+found\b/i.test(message);
+}
+
+function isMissingEndpointOrEmptyRoleError(error: unknown, message: string): boolean {
+  const status = (error as any)?.response?.status;
+  return (
+    status === 404 ||
+    isEmptyRoleListErrorMessage(message) ||
+    /no\s+static\s+resource/i.test(message)
+  );
+}
+
+async function fetchRolesFromPath(path: string): Promise<Role[]> {
+  const response = await roleApiClient.get<RoleApiResponse<Role[]> | Role[]>(path);
+  const unwrapped = unwrapDataPayload(response.data);
+  return extractArray(unwrapped, ['roles', 'content', 'items', 'data'])
+    .map(normalizeRole)
+    .filter((r) => Boolean(r.id));
+}
+
 export const roleService = {
   /**
    * Fetch all features and their available permissions dynamically.
@@ -214,40 +251,64 @@ export const roleService = {
 
   /**
    * Fetch all roles belonging to the authenticated tenant.
-   * GET /roles/tenant
+   * Primary: GET /roles/tenant/{tenantId}
+   * Fallback: GET /roles/tenant (when backend resolves tenant from JWT or returns 404 on tenant path)
    */
-  async getAllTenantRoles(): Promise<Role[]> {
+  async getAllTenantRoles(tenantId?: string | null): Promise<Role[]> {
+    const resolvedTenantId = resolveActiveTenantId(tenantId);
+
+    if (resolvedTenantId) {
+      try {
+        return await fetchRolesFromPath(`/roles/tenant/${encodeURIComponent(resolvedTenantId)}`);
+      } catch (primaryError) {
+        const primaryMsg = extractRoleApiErrorMessage(primaryError, 'Failed to load tenant roles.');
+        if (!isMissingEndpointOrEmptyRoleError(primaryError, primaryMsg)) {
+          throw new Error(primaryMsg);
+        }
+
+        try {
+          return await fetchRolesFromPath('/roles/tenant');
+        } catch (fallbackError) {
+          const fallbackMsg = extractRoleApiErrorMessage(fallbackError, primaryMsg);
+          if (isEmptyRoleListErrorMessage(fallbackMsg)) {
+            return [];
+          }
+          if (isEmptyRoleListErrorMessage(primaryMsg) && /no\s+static\s+resource/i.test(fallbackMsg)) {
+            return [];
+          }
+          throw new Error(fallbackMsg);
+        }
+      }
+    }
+
     try {
-      const response = await roleApiClient.get<RoleApiResponse<Role[]> | Role[]>('/roles/tenant');
-      const unwrapped = unwrapDataPayload(response.data);
-      return extractArray(unwrapped, ['roles', 'content', 'items', 'data'])
-        .map(normalizeRole)
-        .filter((r) => Boolean(r.id));
+      return await fetchRolesFromPath('/roles/tenant');
     } catch (error) {
-      throw new Error(extractRoleApiErrorMessage(error, 'Failed to load tenant roles.'));
+      const message = extractRoleApiErrorMessage(error, 'Failed to load tenant roles.');
+      if (isEmptyRoleListErrorMessage(message)) {
+        return [];
+      }
+      throw new Error(message);
     }
   },
 
   /**
-   * Fetch a single role by its ID using query parameter `?id={roleId}`.
-   * GET /roles/?id={roleId}
+   * Fetch a single role by its ID from the authenticated tenant's role list.
+   * Uses GET /roles/tenant/{tenantId} (never `/roles/?id=...`).
    */
-  async getRoleById(roleId: string): Promise<Role> {
+  async getRoleById(roleId: string, tenantId?: string | null): Promise<Role> {
     const cleanedId = roleId.trim();
     if (!cleanedId) {
       throw new Error('A valid role ID is required.');
     }
 
     try {
-      const response = await roleApiClient.get<RoleApiResponse<Role> | Role>('/roles/', {
-        params: { id: cleanedId },
-      });
-      const unwrapped = unwrapDataPayload(response.data);
-      const rawRole = Array.isArray(unwrapped) ? unwrapped[0] : unwrapped;
-      if (!rawRole || typeof rawRole !== 'object') {
-        throw new Error('Role details returned an unexpected empty response.');
+      const roles = await this.getAllTenantRoles(tenantId);
+      const matchedRole = roles.find((role) => role.id === cleanedId);
+      if (!matchedRole) {
+        throw new Error('The requested role could not be found or may have already been deleted.');
       }
-      return normalizeRole(rawRole);
+      return matchedRole;
     } catch (error) {
       throw new Error(extractRoleApiErrorMessage(error, 'Failed to load role details.'));
     }

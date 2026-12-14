@@ -29,6 +29,8 @@ import { Modal } from '@/components/common/Modal';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { useToast } from '@/context/ToastContext';
+import { useTenant } from '@/context/TenantContext';
+import { TokenStorage } from '@/lib/token-storage';
 import { roleService } from '@/services/role.service';
 import { userService } from '@/services/user.service';
 import {
@@ -43,7 +45,14 @@ import { FeatureGroup, Role } from '@/types/role';
 import { TenantUser } from '@/types/user';
 
 export const AdminRolesPage: React.FC = () => {
+  const { tenant, tenantId: contextTenantId, isLoading: tenantLoading } = useTenant();
   const { success, error: toastError } = useToast();
+  const resolvedTenantId =
+    tenant?.tenant_id ||
+    contextTenantId ||
+    TokenStorage.getCurrentTenantId() ||
+    TokenStorage.getUser()?.tenant_id ||
+    '';
 
   // Location context
   const [selectedLocation, setSelectedLocation] = useState<SelectedLocationContext | null>(null);
@@ -117,6 +126,10 @@ export const AdminRolesPage: React.FC = () => {
 
   const loadRoles = useCallback(
     async (silent = false) => {
+      if (!resolvedTenantId && tenantLoading) {
+        return;
+      }
+
       if (silent) {
         setIsRefreshing(true);
       } else {
@@ -125,7 +138,7 @@ export const AdminRolesPage: React.FC = () => {
       setLoadError(null);
 
       try {
-        const fetchedRoles = await roleService.getAllTenantRoles();
+        const fetchedRoles = await roleService.getAllTenantRoles(resolvedTenantId || undefined);
         setRoles(fetchedRoles);
       } catch (err: any) {
         const message = err?.message || 'Unable to fetch your job roles right now.';
@@ -138,14 +151,17 @@ export const AdminRolesPage: React.FC = () => {
         setIsRefreshing(false);
       }
     },
-    [toastError]
+    [resolvedTenantId, tenantLoading, toastError]
   );
 
   useEffect(() => {
     loadRoles(false);
+  }, [loadRoles]);
+
+  useEffect(() => {
     loadFeatures(false);
     loadEmployees();
-  }, [loadRoles, loadFeatures, loadEmployees]);
+  }, [loadFeatures, loadEmployees]);
 
   const handleRefreshAll = () => {
     loadRoles(true);
@@ -248,7 +264,7 @@ export const AdminRolesPage: React.FC = () => {
     setWizardOpen(true);
 
     try {
-      const freshRole = await roleService.getRoleById(role.id);
+      const freshRole = await roleService.getRoleById(role.id, resolvedTenantId || undefined);
       setEditingRoleUserType(freshRole.userType || 'TENANT_USER');
       setEditingRolePermissionDetails(freshRole.permissionDetails || []);
       setWizardInitialName(freshRole.name);
@@ -271,7 +287,7 @@ export const AdminRolesPage: React.FC = () => {
     setIsLoadingDetails(true);
 
     try {
-      const freshRole = await roleService.getRoleById(role.id);
+      const freshRole = await roleService.getRoleById(role.id, resolvedTenantId || undefined);
       setViewingRole(freshRole);
     } catch (err: any) {
       setDetailsError(err?.message || 'Could not load complete job role details.');

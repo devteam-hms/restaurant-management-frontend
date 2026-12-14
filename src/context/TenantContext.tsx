@@ -58,32 +58,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           null;
         let fallbackName = user?.tenant_name || tokenClaims.tenantName || null;
 
-        // 1. Check local RMS tenant store if authenticated user has a local RMS membership
-        const listRes = await rmsTenantService.getTenants({ limit: 50 });
-        if (listRes.data && listRes.data.length > 0) {
-          const matched = (particularId && listRes.data.find((t) => t.tenant_id === particularId)) || listRes.data[0];
-
-          loadedTenantIdRef.current = matched.tenant_id;
-          setTenant(matched);
-          TokenStorage.setCurrentTenantId(matched.tenant_id);
-
-          if (user && (user.tenant_id !== matched.tenant_id || user.tenant_name !== matched.tenant_name)) {
-            updateCurrentUserProfile({
-              tenant_id: matched.tenant_id,
-              tenant_name: matched.tenant_name,
-            });
-          }
-
-          // Opportunistically enrich enterprise organization profile via GET /tenants/{id}
-          tenantService
-            .getOrganizationById(matched.tenant_id)
-            .then((org) => setOrganization(org))
-            .catch(() => setOrganization(null));
-
-          return matched;
-        }
-
-        // 2. If no local tenantId yet, resolve the user's particular tenantId from /users/my-profile
+        // 1. Resolve the user's particular tenantId from /users/my-profile if not yet known from claims/user
         if (!particularId) {
           try {
             const myProfile = await userService.getMyProfile();
@@ -95,6 +70,35 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           } catch {
             // /users/my-profile may be unavailable; continue with available context
+          }
+        }
+
+        // 2. Check local RMS tenant store for the user's particular tenant (only fall back to first local tenant if particularId is still null)
+        const listRes = await rmsTenantService.getTenants({ limit: 50 });
+        if (listRes.data && listRes.data.length > 0) {
+          const matched = particularId
+            ? listRes.data.find((t) => t.tenant_id === particularId)
+            : listRes.data[0];
+
+          if (matched) {
+            loadedTenantIdRef.current = matched.tenant_id;
+            setTenant(matched);
+            TokenStorage.setCurrentTenantId(matched.tenant_id);
+
+            if (user && (user.tenant_id !== matched.tenant_id || user.tenant_name !== matched.tenant_name)) {
+              updateCurrentUserProfile({
+                tenant_id: matched.tenant_id,
+                tenant_name: matched.tenant_name,
+              });
+            }
+
+            // Opportunistically enrich enterprise organization profile via GET /tenants/{id}
+            tenantService
+              .getOrganizationById(matched.tenant_id)
+              .then((org) => setOrganization(org))
+              .catch(() => setOrganization(null));
+
+            return matched;
           }
         }
 

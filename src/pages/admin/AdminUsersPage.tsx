@@ -55,10 +55,16 @@ import {
 type TeamTab = 'employees' | 'invitations';
 
 export const AdminUsersPage: React.FC = () => {
-  const { tenant } = useTenant();
+  const { tenant, tenantId: contextTenantId, isLoading: tenantLoading } = useTenant();
   const { success, error: toastError } = useToast();
   const { items: restaurants } = useAppSelector((state) => state.restaurants);
   const { items: branches } = useAppSelector((state) => state.branches);
+  const resolvedTenantId =
+    tenant?.tenant_id ||
+    contextTenantId ||
+    TokenStorage.getCurrentTenantId() ||
+    TokenStorage.getUser()?.tenant_id ||
+    '';
 
   const [activeTab, setActiveTab] = useState<TeamTab>('employees');
   const [selectedLocation, setSelectedLocation] = useState<SelectedLocationContext | null>(null);
@@ -128,10 +134,13 @@ export const AdminUsersPage: React.FC = () => {
   const [selectedInviteDetails, setSelectedInviteDetails] = useState<ManagedUserItem | null>(null);
 
   const loadRoleCatalog = useCallback(async () => {
+    if (!resolvedTenantId && tenantLoading) {
+      return;
+    }
     setRolesLoading(true);
     try {
       const [fetchedRoles, fetchedFeatures] = await Promise.all([
-        roleService.getAllTenantRoles(),
+        roleService.getAllTenantRoles(resolvedTenantId || undefined),
         roleService.getAllFeatures().catch(() => [] as FeatureGroup[]),
       ]);
       setRoles(fetchedRoles);
@@ -141,7 +150,7 @@ export const AdminUsersPage: React.FC = () => {
     } finally {
       setRolesLoading(false);
     }
-  }, []);
+  }, [resolvedTenantId, tenantLoading]);
 
   const loadMyProfile = useCallback(async () => {
     const profile = await userService.getMyProfile();
@@ -173,8 +182,6 @@ export const AdminUsersPage: React.FC = () => {
     },
     [empPage, toastError]
   );
-
-  const resolvedTenantId = tenant?.tenant_id || TokenStorage.getCurrentTenantId() || '';
 
   const loadInvitations = useCallback(async () => {
     setInvitationsLoading(true);

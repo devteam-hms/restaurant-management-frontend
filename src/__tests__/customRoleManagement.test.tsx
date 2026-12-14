@@ -137,6 +137,7 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
     expect(ROLE_API_BASE_URL).toBe('https://api.fastteamdev.space/user/api/v1');
 
     TokenStorage.setAccessToken('jwt-feature-test-token');
+    TokenStorage.setCurrentTenantId('tenant-test-uuid');
 
     const globalRequests: string[] = [];
     apiClient.defaults.adapter = async (config) => {
@@ -168,7 +169,10 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
         };
       }
 
-      if (config.url === '/roles/tenant' && (config.method || 'get').toLowerCase() === 'get') {
+      if (
+        config.url === '/roles/tenant/tenant-test-uuid' &&
+        (config.method || 'get').toLowerCase() === 'get'
+      ) {
         return {
           data: {
             status: 'success',
@@ -181,25 +185,6 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
                 permissions: ['ORDER_VIEW'],
               },
             ],
-          },
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          config,
-        };
-      }
-
-      if (config.url === '/roles/') {
-        return {
-          data: {
-            status: 'success',
-            data: {
-              id: config.params?.id,
-              name: 'Kitchen Lead',
-              description: 'Manages orders',
-              userType: 'TENANT_USER',
-              permissions: ['ORDER_VIEW'],
-            },
           },
           status: 200,
           statusText: 'OK',
@@ -235,8 +220,10 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
     expect(captured.filter((c) => c.url === '/features')).toHaveLength(2);
 
     // Role CRUD endpoints
-    await roleService.getAllTenantRoles();
-    await roleService.getRoleById('role-uuid-101');
+    const tenantRoles = await roleService.getAllTenantRoles();
+    expect(tenantRoles).toHaveLength(1);
+    const loadedRole = await roleService.getRoleById('role-uuid-101');
+    expect(loadedRole.id).toBe('role-uuid-101');
     await roleService.createRole({
       name: 'Shift Lead',
       description: 'Oversees shift',
@@ -249,6 +236,14 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
       permissions: ['MENU_VIEW', 'ORDER_VIEW', 'ORDER_UPDATE'],
     });
     await roleService.deleteRole('role-uuid-202');
+
+    expect(
+      captured.filter((c) => c.method === 'GET' && c.url === '/roles/tenant/tenant-test-uuid')
+    ).toHaveLength(2);
+    expect(captured.some((c) => c.url === '/roles/' || c.url?.includes('/roles/?'))).toBe(false);
+    expect(captured.some((c) => c.method === 'POST' && c.url === '/roles/tenant')).toBe(true);
+    expect(captured.some((c) => c.method === 'PUT' && c.url === '/roles/tenant/role-uuid-202')).toBe(true);
+    expect(captured.some((c) => c.method === 'DELETE' && c.url === '/roles/tenant/role-uuid-202')).toBe(true);
 
     // Global apiClient must stay completely untouched
     expect(globalRequests).toEqual([]);
@@ -271,6 +266,96 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
 
     await expect(roleService.getAllFeatures()).rejects.toThrow(
       'Forbidden for tenant feature catalog'
+    );
+  });
+
+  it('never calls /roles/?id=, falls back cleanly from /roles/tenant/{tenantId} to /roles/tenant, and handles empty roles', async () => {
+    TokenStorage.setAccessToken('jwt-fallback-role-test');
+    TokenStorage.setCurrentTenantId('tenant-fallback-uuid');
+
+    const requestedUrls: string[] = [];
+    roleApiClient.defaults.adapter = async (config) => {
+      requestedUrls.push(config.url || '');
+
+      if (config.url === '/roles/tenant/tenant-jwt-works' || config.url === '/roles/tenant/tenant-empty') {
+        const err: any = new Error('Not Found');
+        err.isAxiosError = true;
+        err.config = config;
+        err.response = {
+          status: 404,
+          data: { status: 'fail', message: 'Role not found', data: null },
+        };
+        throw err;
+      }
+
+      if (config.url === '/roles/tenant') {
+        if (TokenStorage.getCurrentTenantId() === 'tenant-empty') {
+          const err: any = new Error('Not Found');
+          err.isAxiosError = true;
+          err.config = config;
+          err.response = {
+            status: 404,
+            data: { status: 'fail', message: 'Role not found', data: null },
+          };
+          throw err;
+        }
+        if (TokenStorage.getCurrentTenantId() === 'tenant-broken-route') {
+          const err: any = new Error('Not Found');
+          err.isAxiosError = true;
+          err.config = config;
+          err.response = {
+            status: 404,
+            data: { status: 'fail', message: 'No static resource roles.', data: null },
+          };
+          throw err;
+        }
+        return {
+          data: {
+            status: 'success',
+            data: [
+              {
+                id: 'role-jwt-1',
+                name: 'MANAGER',
+                description: 'Manages all Functions of the Branches',
+                userType: 'TENANT_USER',
+                permissions: ['ORDER_VIEW'],
+              },
+            ],
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+        };
+      }
+
+      const err: any = new Error('Not Found');
+      err.isAxiosError = true;
+      err.config = config;
+      err.response = {
+        status: 404,
+        data: { status: 'fail', message: 'No static resource roles.', data: null },
+      };
+      throw err;
+    };
+
+    // Case 1: /roles/tenant/{tenantId} returns 404 -> falls back to /roles/tenant and loads role; getRoleById resolves without /roles/?id=
+    TokenStorage.setCurrentTenantId('tenant-jwt-works');
+    const fetchedByFallback = await roleService.getRoleById('role-jwt-1', 'tenant-jwt-works');
+    expect(fetchedByFallback.name).toBe('MANAGER');
+    expect(requestedUrls.some((u) => u === '/roles/' || u.includes('/roles/?'))).toBe(false);
+
+    // Case 2: Both endpoints return "Role not found" -> empty array cleanly, while getRoleById throws missing error
+    TokenStorage.setCurrentTenantId('tenant-empty');
+    await expect(roleService.getAllTenantRoles('tenant-empty')).resolves.toEqual([]);
+    await expect(roleService.getRoleById('missing-role-id', 'tenant-empty')).rejects.toThrow(
+      'The requested role could not be found'
+    );
+
+    // Case 3: Genuine routing failure on both endpoints preserves error
+    TokenStorage.setCurrentTenantId('tenant-broken-route');
+    await expect(roleService.getAllTenantRoles('tenant-broken-route')).rejects.toThrow(
+      'No static resource roles.'
     );
   });
 
@@ -406,7 +491,8 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
     const editButtons = screen.getAllByRole('button', { name: /Edit/i });
     fireEvent.click(editButtons[0]);
     await waitFor(() => {
-      expect(roleService.getRoleById).toHaveBeenCalledWith('uuid-role-1');
+      expect(roleService.getAllTenantRoles).toHaveBeenCalledWith('tenant_1');
+      expect(roleService.getRoleById).toHaveBeenCalledWith('uuid-role-1', 'tenant_1');
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Next: Choose Access/i }));
