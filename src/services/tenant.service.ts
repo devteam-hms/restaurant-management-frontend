@@ -67,8 +67,8 @@ function normalizeAdminSummary(raw: any): OrganizationAdminSummary | null {
 function normalizeOrganization(raw: any): OrganizationTenant {
   const source = raw?.tenant && typeof raw.tenant === 'object' ? raw.tenant : raw;
   return {
-    id: String(source?.id || source?.tenantId || ''),
-    name: String(source?.name || ''),
+    id: String(source?.id || source?.tenantId || source?.tenant_id || source?._id || ''),
+    name: String(source?.name || source?.tenantName || source?.tenant_name || ''),
     taxId: source?.taxId ?? null,
     location: normalizeLocation(source?.location),
     status: String(source?.status || 'ACTIVE'),
@@ -271,11 +271,19 @@ export const tenantService = {
         ? raw
         : Array.isArray(raw?.items)
           ? raw.items
-          : Array.isArray(raw?.content)
-            ? raw.content
-            : Array.isArray(raw?.data)
-              ? raw.data
-              : [];
+          : Array.isArray(raw?.tenants)
+            ? raw.tenants
+            : Array.isArray(raw?.organizations)
+              ? raw.organizations
+              : Array.isArray(raw?.content)
+                ? raw.content
+                : Array.isArray(raw?.results)
+                  ? raw.results
+                  : Array.isArray(raw?.rows)
+                    ? raw.rows
+                    : Array.isArray(raw?.data)
+                      ? raw.data
+                      : [];
       const items = listRaw.map(normalizeOrganization);
       const total = Number(
         raw?.total ?? raw?.totalElements ?? raw?.totalCount ?? items.length

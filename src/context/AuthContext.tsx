@@ -5,6 +5,7 @@ import { authService } from '@/services/auth.service';
 import { customerService } from '@/services/customer.service';
 import { loyaltyService } from '@/services/loyalty.service';
 import { isTenantAdmin, isCustomerAuthorized, normalizeRoles } from '@/lib/permissions';
+import { parseJwtPayload, extractTenantClaimsFromToken } from '@/lib/jwt';
 import { useToast } from './ToastContext';
 
 interface AuthContextValue {
@@ -19,22 +20,6 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-function parseJwtPayload(token: string): any {
-  try {
-    const base64Url = token.split('.')[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonPayload);
-  } catch {
-    return null;
-  }
-}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -64,6 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           TokenStorage.setSelectedRoleType('customer');
 
           const payload = parseJwtPayload(incomingToken);
+          const tokenTenant = extractTenantClaimsFromToken(incomingToken);
           if (payload) {
             const clientRoles: string[] = [];
             if (payload.resource_access) {
@@ -75,6 +61,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const directRoles: string[] = payload.roles || [];
             const allRoles = Array.from(new Set([...clientRoles, ...realmRoles, ...directRoles]));
 
+            if (tokenTenant.tenantId) {
+              TokenStorage.setCurrentTenantId(tokenTenant.tenantId);
+            }
             const userObj: AuthUser = {
               id: payload.sub || null,
               keycloak_id: payload.sub || '',
@@ -82,6 +71,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               username: payload.preferred_username || null,
               name: payload.name || payload.preferred_username || (payload.email ? payload.email.split('@')[0] : 'Customer'),
               roles: allRoles.length ? allRoles : ['END_USER'],
+              tenant_id: tokenTenant.tenantId,
+              tenant_name: tokenTenant.tenantName,
             };
             TokenStorage.setUser(userObj);
           }

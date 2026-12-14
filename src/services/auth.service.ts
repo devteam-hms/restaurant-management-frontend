@@ -8,8 +8,11 @@ import {
   TenantSignupResponse,
 } from '@/types/auth';
 import { TokenStorage } from '@/lib/token-storage';
+import { extractTenantClaimsFromToken } from '@/lib/jwt';
 import { normalizeRoles } from '@/lib/permissions';
 import { rmsTenantService } from './rmsTenant.service';
+import { tenantService } from './tenant.service';
+import { userService } from './user.service';
 import { INITIAL_CUSTOMERS, INITIAL_STAFF_USERS } from './mockData';
 
 export const authService = {
@@ -36,6 +39,7 @@ export const authService = {
 
         const rawRoles = data.user?.roles || [];
         const normalizedRoles = normalizeRoles(rawRoles, selectedRoleType);
+        const tokenTenant = extractTenantClaimsFromToken(data.access_token);
 
         let userObj: AuthUser = {
           id: data.user?.id || null,
@@ -44,27 +48,65 @@ export const authService = {
           username: data.user?.username || payload.username || null,
           name: data.user?.name || (payload.email ? payload.email.split('@')[0] : 'Administrator'),
           roles: normalizedRoles,
+          tenant_id: data.user?.tenant_id || tokenTenant.tenantId || null,
+          tenant_name: data.user?.tenant_name || tokenTenant.tenantName || null,
         };
 
-        // If user is staff/owner/admin, attempt to resolve their tenant organization from backend
+        if (userObj.tenant_id) {
+          TokenStorage.setCurrentTenantId(userObj.tenant_id);
+        }
+
+        // If user is staff/owner/admin, resolve their particular tenant organization
         const isStaff = userObj.roles?.some((r) =>
           ['CUSTOMER', 'OWNER', 'MANAGER', 'STAFF', 'SUPER_ADMIN', 'SUPERADMIN'].includes(r.toUpperCase())
         );
 
         if (isStaff) {
-          try {
-            const tenantRes = await rmsTenantService.getTenants({ page: 1, limit: 1 });
-            if (tenantRes.data && tenantRes.data.length > 0) {
-              const activeTenant = tenantRes.data[0];
-              userObj = {
-                ...userObj,
-                tenant_id: activeTenant.tenant_id,
-                tenant_name: activeTenant.tenant_name,
-              };
-              TokenStorage.setCurrentTenantId(activeTenant.tenant_id);
+          if (!userObj.tenant_id) {
+            try {
+              const tenantRes = await rmsTenantService.getTenants({ page: 1, limit: 1 });
+              if (tenantRes.data && tenantRes.data.length > 0) {
+                const activeTenant = tenantRes.data[0];
+                userObj = {
+                  ...userObj,
+                  tenant_id: activeTenant.tenant_id,
+                  tenant_name: activeTenant.tenant_name,
+                };
+                TokenStorage.setCurrentTenantId(activeTenant.tenant_id);
+              }
+            } catch (tErr) {
+              console.warn('Could not load tenant during login:', tErr);
             }
-          } catch (tErr) {
-            console.warn('Could not load tenant during login:', tErr);
+          }
+
+          if (!userObj.tenant_id) {
+            try {
+              const profile = await userService.getMyProfile();
+              if (profile) {
+                userObj = {
+                  ...userObj,
+                  name: profile.fullName || userObj.name,
+                  tenant_id: profile.tenantId || userObj.tenant_id || null,
+                  tenant_name: profile.tenantName || userObj.tenant_name || null,
+                };
+              }
+            } catch {
+              // User profile service unavailable or unprovisioned; continue cleanly
+            }
+          }
+
+          if (userObj.tenant_id) {
+            TokenStorage.setCurrentTenantId(userObj.tenant_id);
+            if (!userObj.tenant_name) {
+              try {
+                const org = await tenantService.getOrganizationById(userObj.tenant_id);
+                if (org?.name) {
+                  userObj = { ...userObj, tenant_name: org.name };
+                }
+              } catch {
+                // Keep resolved tenant_id cleanly if organization lookup fails
+              }
+            }
           }
         }
 

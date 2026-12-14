@@ -109,6 +109,8 @@ export interface TenantUser {
   location?: TenantUserLocation | null;
   restaurantName?: string | null;
   branchName?: string | null;
+  tenantId?: string | null;
+  tenantName?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 }

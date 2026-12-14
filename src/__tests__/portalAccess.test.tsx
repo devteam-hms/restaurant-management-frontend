@@ -3,8 +3,12 @@ import { render, screen, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { TenantProvider, useTenant } from '@/context/TenantContext';
 import { TokenStorage } from '@/lib/token-storage';
 import { authService } from '@/services/auth.service';
+import { rmsTenantService } from '@/services/rmsTenant.service';
+import { tenantService } from '@/services/tenant.service';
+import { userService } from '@/services/user.service';
 import { isTenantAdmin, isCustomerAuthorized, isOwner, hasPermission, normalizeRoles } from '@/lib/permissions';
 import { PermissionEnum } from '@/types/permissions';
 
@@ -33,6 +37,7 @@ const AuthProbe: React.FC = () => {
 
 describe('Session synchronization and portal access', () => {
     beforeEach(() => {
+        vi.restoreAllMocks();
         vi.clearAllMocks();
         localStorage.clear();
     });
@@ -153,6 +158,70 @@ describe('Session synchronization and portal access', () => {
             expect(screen.getByTestId('login-state').textContent).toContain('CUSTOMER');
         });
         expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it('resolves particular tenant via /users/my-profile + GET /tenants/{id} instead of getAllOrganizations', async () => {
+        TokenStorage.setAccessToken('jwt-cust-admin');
+        TokenStorage.setSelectedRoleType('admin');
+        TokenStorage.setUser({
+            id: null,
+            keycloak_id: 'kc-sneha-1',
+            email: 'sneharoy@yopmail.com',
+            username: 'sneharoy@yopmail.com',
+            name: 'Sneha Roy',
+            roles: ['CUSTOMER'],
+            tenant_id: null,
+            tenant_name: null,
+        });
+
+        vi.spyOn(rmsTenantService, 'getTenants').mockResolvedValue({
+            data: [],
+            total: 0,
+            page: 1,
+            limit: 50,
+            total_pages: 1,
+        });
+        vi.spyOn(userService, 'getMyProfile').mockResolvedValue({
+            id: 'u-sneha-1',
+            email: 'sneharoy@yopmail.com',
+            firstName: 'Sneha',
+            lastName: 'Roy',
+            fullName: 'Sneha Roy',
+            userType: 'CUSTOMER',
+            tenantId: 'org-sneha-99',
+        });
+        const getOrgByIdSpy = vi.spyOn(tenantService, 'getOrganizationById').mockResolvedValue({
+            id: 'org-sneha-99',
+            name: "Sneha's Kitchen",
+            status: 'ACTIVE',
+            billingMode: 'SAAS',
+        });
+        const getAllOrgsSpy = vi.spyOn(tenantService, 'getAllOrganizations');
+
+        const TenantProbe: React.FC = () => {
+            const { tenant, organization } = useTenant();
+            return (
+                <div>
+                    <span data-testid="resolved-tenant-name">{tenant?.tenant_name || 'none'}</span>
+                    <span data-testid="resolved-org-id">{organization?.id || 'none'}</span>
+                </div>
+            );
+        };
+
+        render(
+            <AuthProvider>
+                <TenantProvider>
+                    <TenantProbe />
+                </TenantProvider>
+            </AuthProvider>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByTestId('resolved-tenant-name').textContent).toBe("Sneha's Kitchen");
+            expect(screen.getByTestId('resolved-org-id').textContent).toBe('org-sneha-99');
+        });
+        expect(getOrgByIdSpy).toHaveBeenCalledWith('org-sneha-99');
+        expect(getAllOrgsSpy).not.toHaveBeenCalled();
     });
 });
 

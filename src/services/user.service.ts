@@ -89,6 +89,30 @@ function normalizeTenantUser(raw: any): TenantUser {
           : null;
 
   const location = normalizeLocation(raw?.location);
+  const tenantObj = raw?.tenant && typeof raw.tenant === 'object' ? raw.tenant : null;
+  const orgObj = raw?.organization && typeof raw.organization === 'object' ? raw.organization : null;
+  const firstMembership = Array.isArray(raw?.memberships) ? raw.memberships[0] : null;
+  const resolvedTenantId =
+    raw?.tenantId ??
+    raw?.tenant_id ??
+    raw?.organizationId ??
+    raw?.organization_id ??
+    raw?.orgId ??
+    tenantObj?.id ??
+    tenantObj?.tenantId ??
+    tenantObj?.tenant_id ??
+    orgObj?.id ??
+    firstMembership?.tenantId ??
+    firstMembership?.tenant_id ??
+    null;
+  const resolvedTenantName =
+    raw?.tenantName ??
+    raw?.tenant_name ??
+    raw?.organizationName ??
+    tenantObj?.name ??
+    tenantObj?.tenantName ??
+    orgObj?.name ??
+    null;
 
   return {
     id: String(raw?.id ?? raw?.userId ?? raw?._id ?? ''),
@@ -109,6 +133,8 @@ function normalizeTenantUser(raw: any): TenantUser {
     location,
     restaurantName: raw?.restaurantName ?? raw?.restaurant_name ?? null,
     branchName: raw?.branchName ?? raw?.branch_name ?? location?.label ?? null,
+    tenantId: resolvedTenantId ? String(resolvedTenantId) : null,
+    tenantName: resolvedTenantName ? String(resolvedTenantName) : null,
     createdAt: raw?.createdAt ?? raw?.created_at ?? null,
     updatedAt: raw?.updatedAt ?? raw?.updated_at ?? null,
   };
