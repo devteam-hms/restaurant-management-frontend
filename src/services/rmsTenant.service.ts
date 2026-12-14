@@ -59,6 +59,18 @@ export const rmsTenantService = {
     }
   },
 
+  async syncExternalTenant(tenantId: string): Promise<TenantItem | null> {
+    if (!tenantId) return null;
+    try {
+      const response = await apiClient.post<TenantItem>(
+        `/tenants/${encodeURIComponent(tenantId)}/sync`
+      );
+      return response.data;
+    } catch {
+      return null;
+    }
+  },
+
   async updateTenant(tenantId: string, payload: TenantUpdatePayload): Promise<TenantItem> {
     if (!tenantId) {
       throw new Error('Tenant ID is required to update tenant profile');

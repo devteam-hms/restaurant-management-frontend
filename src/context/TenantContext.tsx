@@ -119,6 +119,8 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 tenant_name: bridged.tenant_name,
               });
             }
+            // Provision external tenant/user into local RMS backend if not yet synced
+            void rmsTenantService.syncExternalTenant?.(bridged.tenant_id);
             return bridged;
           } catch {
             if (fallbackName) {
