@@ -223,178 +223,178 @@ export const RoleSelectionLoginPage: React.FC = () => {
                     </span>
                   </div>
                 </motion.div>
-            </div>
-
-      <div className="text-center pt-2">
-        <p className="text-xs text-muted">
-          New to RMS?{' '}
-          <Link to="/register" className="text-primary hover:underline font-medium inline-flex items-center gap-1">
-            Register as Customer or Restaurant Owner →
-          </Link>
-        </p>
-      </div>
-    </motion.div>
-  ) : (
-    /* AUTHENTICATION FORM FOR THE SELECTED ROLE */
-    <motion.div
-      key="auth-form"
-      initial={{ opacity: 0, scale: 0.98, y: 15 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.98, y: -15 }}
-      transition={{ duration: 0.3 }}
-      className="max-w-md mx-auto w-full bg-surface/90 backdrop-blur-md border border-border rounded-2xl p-8 shadow-luxury space-y-6"
-    >
-      <div className="flex items-center justify-between border-b border-border/80 pb-4">
-        <button
-          type="button"
-          onClick={() => setSelectedRole(null)}
-          className="flex items-center gap-2 text-xs text-muted hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Change Role</span>
-        </button>
-
-        <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/30 text-[11px] text-primary uppercase tracking-wider font-medium">
-          <ShieldCheck className="w-3.5 h-3.5" />
-          <span>
-            {selectedRole === 'customer' ? 'Customer Sign In' : 'Tenant Admin Sign In'}
-          </span>
-        </div>
-      </div>
-
-      {/* Security Alert Header */}
-      {authError && (
-        <div className="p-4 rounded-xl bg-danger/15 border border-danger/30 text-danger flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-          <div className="text-xs leading-relaxed">
-            <p className="font-semibold">Authorization / Security Error</p>
-            <p className="mt-0.5 opacity-90">{authError}</p>
-          </div>
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Input
-          label="Email or Username"
-          type="text"
-          placeholder="name@rms.com"
-          value={emailOrUsername}
-          onChange={(e) => setEmailOrUsername(e.target.value)}
-          leftIcon={<Mail className="w-4 h-4" />}
-          required
-        />
-
-        <Input
-          label="Password"
-          type={showPassword ? 'text' : 'password'}
-          placeholder="••••••••••••"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          leftIcon={<Lock className="w-4 h-4" />}
-          rightIcon={
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="text-muted hover:text-foreground transition-colors"
-              aria-label="Toggle password visibility"
-            >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          }
-          required
-        />
-
-        <div className="flex items-center justify-between text-xs pt-1">
-          <label className="flex items-center gap-2 text-muted cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-              className="rounded border-border text-primary focus:ring-primary/40 bg-surface-secondary"
-            />
-            <span>Remember this session</span>
-          </label>
-
-          <a
-            href="#forgot-password"
-            onClick={(e) => {
-              e.preventDefault();
-              alert('Password recovery is integrated with Keycloak Identity Provider.');
-            }}
-            className="text-primary hover:underline"
-          >
-            Forgot password?
-          </a>
-        </div>
-
-        <Button
-          type="submit"
-          variant="primary"
-          size="lg"
-          className="w-full mt-4"
-          isLoading={isSubmitting}
-        >
-          {isSubmitting ? 'Authenticating with Keycloak...' : 'Sign In with Keycloak'}
-        </Button>
-      </form>
-
-      {/* Quick Credentials Helper Pill for Review */}
-      <div className="p-3.5 rounded-xl bg-surface-secondary/60 border border-border/80 text-[11px] text-muted space-y-1">
-        <div className="flex items-center gap-1.5 text-primary font-medium">
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Keycloak RBAC Demo Accounts:</span>
-        </div>
-        <div className="flex flex-col gap-1 text-[11px] font-mono pt-1 text-foreground/80">
-          {selectedRole === 'admin' ? (
-            <>
-              <div>
-                Owner:{' '}
-                <span className="text-primary cursor-pointer hover:underline" onClick={() => { setEmailOrUsername('owner@rms.com'); setPassword('admin123'); }}>
-                  owner@rms.com
-                </span>{' '}
-                / admin123
               </div>
-              <div>
-                Manager:{' '}
-                <span className="text-primary cursor-pointer hover:underline" onClick={() => { setEmailOrUsername('manager@rms.com'); setPassword('admin123'); }}>
-                  manager@rms.com
-                </span>{' '}
-                / admin123
+
+              <div className="text-center pt-2">
+                <p className="text-xs text-muted">
+                  New to RMS?{' '}
+                  <Link to="/register" className="text-primary hover:underline font-medium inline-flex items-center gap-1">
+                    Register as Customer or Restaurant Owner →
+                  </Link>
+                </p>
               </div>
-            </>
+            </motion.div>
           ) : (
-            <div>
-              Customer:{' '}
-              <span className="text-primary cursor-pointer hover:underline" onClick={() => { setEmailOrUsername('aarav.sharma@gmail.com'); setPassword('customer123'); }}>
-                aarav.sharma@gmail.com
-              </span>{' '}
-              / customer123
-            </div>
-          )}
-        </div>
-      </div>
+            /* AUTHENTICATION FORM FOR THE SELECTED ROLE */
+            <motion.div
+              key="auth-form"
+              initial={{ opacity: 0, scale: 0.98, y: 15 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.98, y: -15 }}
+              transition={{ duration: 0.3 }}
+              className="max-w-md mx-auto w-full bg-surface/90 backdrop-blur-md border border-border rounded-2xl p-8 shadow-luxury space-y-6"
+            >
+              <div className="flex items-center justify-between border-b border-border/80 pb-4">
+                <button
+                  type="button"
+                  onClick={() => setSelectedRole(null)}
+                  className="flex items-center gap-2 text-xs text-muted hover:text-foreground transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Change Role</span>
+                </button>
 
-      {/* Registration Option */}
-      <div className="text-center text-xs text-muted pt-2 border-t border-border/60">
-        {selectedRole === 'admin' ? (
-          <>
-            Need to onboard a new restaurant?{' '}
-            <Link to="/register/owner" className="text-primary hover:underline font-medium">
-              Register Your Restaurant →
-            </Link>
-          </>
-        ) : (
-          <>
-            New to RMS dining?{' '}
-            <Link to="/register/customer" className="text-primary hover:underline font-medium">
-              Register as Customer →
-            </Link>
-          </>
-        )}
-      </div>
-    </motion.div>
-  )
-}
+                <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/30 text-[11px] text-primary uppercase tracking-wider font-medium">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>
+                    {selectedRole === 'customer' ? 'Customer Sign In' : 'Tenant Admin Sign In'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Security Alert Header */}
+              {authError && (
+                <div className="p-4 rounded-xl bg-danger/15 border border-danger/30 text-danger flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                  <div className="text-xs leading-relaxed">
+                    <p className="font-semibold">Authorization / Security Error</p>
+                    <p className="mt-0.5 opacity-90">{authError}</p>
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <Input
+                  label="Email or Username"
+                  type="text"
+                  placeholder="name@rms.com"
+                  value={emailOrUsername}
+                  onChange={(e) => setEmailOrUsername(e.target.value)}
+                  leftIcon={<Mail className="w-4 h-4" />}
+                  required
+                />
+
+                <Input
+                  label="Password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="••••••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  leftIcon={<Lock className="w-4 h-4" />}
+                  rightIcon={
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="text-muted hover:text-foreground transition-colors"
+                      aria-label="Toggle password visibility"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  }
+                  required
+                />
+
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <label className="flex items-center gap-2 text-muted cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="rounded border-border text-primary focus:ring-primary/40 bg-surface-secondary"
+                    />
+                    <span>Remember this session</span>
+                  </label>
+
+                  <a
+                    href="#forgot-password"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      alert('Password recovery is integrated with Keycloak Identity Provider.');
+                    }}
+                    className="text-primary hover:underline"
+                  >
+                    Forgot password?
+                  </a>
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  className="w-full mt-4"
+                  isLoading={isSubmitting}
+                >
+                  {isSubmitting ? 'Authenticating with Keycloak...' : 'Sign In with Keycloak'}
+                </Button>
+              </form>
+
+              {/* Quick Credentials Helper Pill for Review */}
+              <div className="p-3.5 rounded-xl bg-surface-secondary/60 border border-border/80 text-[11px] text-muted space-y-1">
+                <div className="flex items-center gap-1.5 text-primary font-medium">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Keycloak RBAC Demo Accounts:</span>
+                </div>
+                <div className="flex flex-col gap-1 text-[11px] font-mono pt-1 text-foreground/80">
+                  {selectedRole === 'admin' ? (
+                    <>
+                      <div>
+                        Owner:{' '}
+                        <span className="text-primary cursor-pointer hover:underline" onClick={() => { setEmailOrUsername('owner@rms.com'); setPassword('admin123'); }}>
+                          owner@rms.com
+                        </span>{' '}
+                        / admin123
+                      </div>
+                      <div>
+                        Manager:{' '}
+                        <span className="text-primary cursor-pointer hover:underline" onClick={() => { setEmailOrUsername('manager@rms.com'); setPassword('admin123'); }}>
+                          manager@rms.com
+                        </span>{' '}
+                        / admin123
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      Customer:{' '}
+                      <span className="text-primary cursor-pointer hover:underline" onClick={() => { setEmailOrUsername('aarav.sharma@gmail.com'); setPassword('customer123'); }}>
+                        aarav.sharma@gmail.com
+                      </span>{' '}
+                      / customer123
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Registration Option */}
+              <div className="text-center text-xs text-muted pt-2 border-t border-border/60">
+                {selectedRole === 'admin' ? (
+                  <>
+                    Need to onboard a new restaurant?{' '}
+                    <Link to="/register/owner" className="text-primary hover:underline font-medium">
+                      Register Your Restaurant →
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    New to RMS dining?{' '}
+                    <Link to="/register/customer" className="text-primary hover:underline font-medium">
+                      Register as Customer →
+                    </Link>
+                  </>
+                )}
+              </div>
+            </motion.div>
+          )
+          }
         </AnimatePresence >
       </div >
     </div >

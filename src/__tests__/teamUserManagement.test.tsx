@@ -352,12 +352,12 @@ describe('Team Management & Custom Role Assignment Integration', () => {
       serverEmployees = serverEmployees.map((emp) =>
         emp.id === id
           ? {
-              ...emp,
-              firstName: payload.firstName ?? emp.firstName,
-              lastName: payload.lastName ?? emp.lastName,
-              fullName: `${payload.firstName ?? emp.firstName} ${payload.lastName ?? emp.lastName}`.trim(),
-              customRoleId: payload.customRoleId ?? emp.customRoleId,
-            }
+            ...emp,
+            firstName: payload.firstName ?? emp.firstName,
+            lastName: payload.lastName ?? emp.lastName,
+            fullName: `${payload.firstName ?? emp.firstName} ${payload.lastName ?? emp.lastName}`.trim(),
+            customRoleId: payload.customRoleId ?? emp.customRoleId,
+          }
           : emp
       );
       return serverEmployees.find((e) => e.id === id)!;
