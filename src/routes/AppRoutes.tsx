@@ -1,26 +1,12 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { PublicLayout } from '@/layouts/PublicLayout';
-import { CustomerLayout } from '@/layouts/CustomerLayout';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AdminLayout } from '@/layouts/AdminLayout';
 import { ProtectedRoute } from './ProtectedRoute';
 
-// Public Pages
-import { LandingPage } from '@/pages/public/LandingPage';
-import { RestaurantsExplorePage } from '@/pages/public/RestaurantsExplorePage';
-import { RestaurantDetailPage } from '@/pages/public/RestaurantDetailPage';
-import { RoleSelectionLoginPage } from '@/pages/auth/RoleSelectionLoginPage';
-import { RegisterSelectionPage } from '@/pages/auth/RegisterSelectionPage';
+// Auth Pages (Owner / Admin / Staff only)
+import { OwnerLoginPage } from '@/pages/auth/OwnerLoginPage';
 import { CustomerRegisterPage } from '@/pages/auth/CustomerRegisterPage';
 import { TenantRegistrationPage } from '@/pages/auth/TenantRegistrationPage';
-
-// Customer Pages
-import { CustomerOverviewPage } from '@/pages/customer/CustomerOverviewPage';
-import { CustomerExplorePage } from '@/pages/customer/CustomerExplorePage';
-import { CustomerCartPage } from '@/pages/customer/CustomerCartPage';
-import { CustomerOrdersPage } from '@/pages/customer/CustomerOrdersPage';
-import { CustomerBillsPage } from '@/pages/customer/CustomerBillsPage';
-import { CustomerProfilePage } from '@/pages/customer/CustomerProfilePage';
 
 // Admin Pages
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
@@ -34,41 +20,25 @@ import { AdminUsersPage } from '@/pages/admin/AdminUsersPage';
 import { AdminRolesPage } from '@/pages/admin/AdminRolesPage';
 import { AdminSettingsPage } from '@/pages/admin/AdminSettingsPage';
 
+const LegacyInvitationRedirect: React.FC = () => {
+  const { search } = useLocation();
+  return <Navigate to={`/accept-invitation${search}`} replace />;
+};
+
 export const AppRoutes: React.FC = () => {
   return (
     <Routes>
-      {/* Public Pages */}
-      <Route element={<PublicLayout />}>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/explore" element={<RestaurantsExplorePage />} />
-        <Route path="/explore/:id" element={<RestaurantDetailPage />} />
-      </Route>
+      {/* Root redirects to Admin Portal (ProtectedRoute sends unauthenticated users to /login) */}
+      <Route path="/" element={<Navigate to="/admin" replace />} />
 
-      {/* Standalone Auth */}
-      <Route path="/login" element={<RoleSelectionLoginPage />} />
-      <Route path="/register" element={<RegisterSelectionPage />} />
-      <Route path="/register/customer" element={<CustomerRegisterPage />} />
-      <Route path="/accept-invitation" element={<CustomerRegisterPage />} />
+      {/* Standalone Auth (Restaurant Owner / Admin / Staff) */}
+      <Route path="/login" element={<OwnerLoginPage />} />
+      <Route path="/register" element={<TenantRegistrationPage />} />
       <Route path="/register/owner" element={<TenantRegistrationPage />} />
       <Route path="/register/organization" element={<TenantRegistrationPage />} />
       <Route path="/register/tenant" element={<TenantRegistrationPage />} />
-
-      {/* Customer Portal (Protected) */}
-      <Route
-        path="/customer"
-        element={
-          <ProtectedRoute requiredPortal="customer">
-            <CustomerLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<CustomerOverviewPage />} />
-        <Route path="explore" element={<CustomerExplorePage />} />
-        <Route path="cart" element={<CustomerCartPage />} />
-        <Route path="orders" element={<CustomerOrdersPage />} />
-        <Route path="bills" element={<CustomerBillsPage />} />
-        <Route path="profile" element={<CustomerProfilePage />} />
-      </Route>
+      <Route path="/accept-invitation" element={<CustomerRegisterPage />} />
+      <Route path="/register/customer" element={<LegacyInvitationRedirect />} />
 
       {/* Tenant Admin Portal (Protected) */}
       <Route
@@ -93,8 +63,7 @@ export const AppRoutes: React.FC = () => {
       </Route>
 
       {/* Wildcard / Fallback */}
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
   );
 };
-

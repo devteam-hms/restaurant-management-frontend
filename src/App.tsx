@@ -7,7 +7,6 @@ import { ToastProvider } from '@/context/ToastContext';
 import { GlobalToaster } from '@/components/notifications/GlobalToaster';
 import { AuthProvider } from '@/context/AuthContext';
 import { TenantProvider } from '@/context/TenantContext';
-import { CartProvider } from '@/context/CartContext';
 import { AppRoutes } from '@/routes/AppRoutes';
 
 const ScrollToTop: React.FC = () => {
@@ -27,10 +26,8 @@ export const App: React.FC = () => {
           <ToastProvider>
             <AuthProvider>
               <TenantProvider>
-                <CartProvider>
-                  <ScrollToTop />
-                  <AppRoutes />
-                </CartProvider>
+                <ScrollToTop />
+                <AppRoutes />
               </TenantProvider>
             </AuthProvider>
           </ToastProvider>

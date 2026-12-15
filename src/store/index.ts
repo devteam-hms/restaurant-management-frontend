@@ -6,7 +6,6 @@ import orderReducer from './slices/orderSlice';
 import billReducer from './slices/billSlice';
 import customerReducer from './slices/customerSlice';
 import taxReducer from './slices/taxSlice';
-import cartReducer from './slices/cartSlice';
 
 export const store = configureStore({
   reducer: {
@@ -17,7 +16,6 @@ export const store = configureStore({
     bills: billReducer,
     customers: customerReducer,
     taxes: taxReducer,
-    cart: cartReducer,
   },
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({

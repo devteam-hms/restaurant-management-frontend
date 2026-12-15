@@ -1,18 +1,18 @@
 import React from 'react';
 import { Navigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
-import { isTenantAdmin, isCustomerAuthorized } from '@/lib/permissions';
+import { isTenantAdmin } from '@/lib/permissions';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 
 export interface ProtectedRouteProps {
   children: React.ReactNode;
-  requiredPortal?: 'customer' | 'admin';
+  requiredPortal?: 'admin';
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
-  requiredPortal,
+  requiredPortal = 'admin',
 }) => {
   const { user, isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
@@ -44,9 +44,6 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
             authorized to access the Tenant Admin Management portal.
           </p>
           <div className="flex gap-4">
-            <Link to="/customer">
-              <Button variant="primary">Go to Dining Portal</Button>
-            </Link>
             <Link to="/login">
               <Button variant="outline" className="gap-2">
                 <ArrowLeft className="w-4 h-4" /> Switch Account
@@ -58,22 +55,5 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     }
   }
 
-  if (requiredPortal === 'customer') {
-    if (!isCustomerAuthorized(user.roles)) {
-      return (
-        <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center">
-          <h1 className="font-serif text-3xl text-foreground mb-2">Access Denied</h1>
-          <p className="text-sm text-muted max-w-md mb-6">
-            You do not have access to the customer portal.
-          </p>
-          <Link to="/login">
-            <Button variant="primary">Return to Sign In</Button>
-          </Link>
-        </div>
-      );
-    }
-  }
-
   return <>{children}</>;
 };
-
