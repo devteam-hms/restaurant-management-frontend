@@ -251,36 +251,9 @@ export const roleService = {
 
   /**
    * Fetch all roles belonging to the authenticated tenant.
-   * Primary: GET /roles/tenant/{tenantId}
-   * Fallback: GET /roles/tenant (when backend resolves tenant from JWT or returns 404 on tenant path)
+   * Uses GET /roles/tenant (backend resolves tenant from the Bearer JWT).
    */
-  async getAllTenantRoles(tenantId?: string | null): Promise<Role[]> {
-    const resolvedTenantId = resolveActiveTenantId(tenantId);
-
-    if (resolvedTenantId) {
-      try {
-        return await fetchRolesFromPath(`/roles/tenant/${encodeURIComponent(resolvedTenantId)}`);
-      } catch (primaryError) {
-        const primaryMsg = extractRoleApiErrorMessage(primaryError, 'Failed to load tenant roles.');
-        if (!isMissingEndpointOrEmptyRoleError(primaryError, primaryMsg)) {
-          throw new Error(primaryMsg);
-        }
-
-        try {
-          return await fetchRolesFromPath('/roles/tenant');
-        } catch (fallbackError) {
-          const fallbackMsg = extractRoleApiErrorMessage(fallbackError, primaryMsg);
-          if (isEmptyRoleListErrorMessage(fallbackMsg)) {
-            return [];
-          }
-          if (isEmptyRoleListErrorMessage(primaryMsg) && /no\s+static\s+resource/i.test(fallbackMsg)) {
-            return [];
-          }
-          throw new Error(fallbackMsg);
-        }
-      }
-    }
-
+  async getAllTenantRoles(_tenantId?: string | null): Promise<Role[]> {
     try {
       return await fetchRolesFromPath('/roles/tenant');
     } catch (error) {
@@ -293,8 +266,9 @@ export const roleService = {
   },
 
   /**
-   * Fetch a single role by its ID from the authenticated tenant's role list.
-   * Uses GET /roles/tenant/{tenantId} (never `/roles/?id=...`).
+   * Fetch a single role by its ID.
+   * Primary: GET /roles/tenant/{roleId}
+   * Fallback: searches GET /roles/tenant list if the single-role endpoint is unavailable.
    */
   async getRoleById(roleId: string, tenantId?: string | null): Promise<Role> {
     const cleanedId = roleId.trim();
@@ -303,14 +277,33 @@ export const roleService = {
     }
 
     try {
-      const roles = await this.getAllTenantRoles(tenantId);
-      const matchedRole = roles.find((role) => role.id === cleanedId);
-      if (!matchedRole) {
-        throw new Error('The requested role could not be found or may have already been deleted.');
+      const response = await roleApiClient.get<RoleApiResponse<Role> | Role>(
+        `/roles/tenant/${encodeURIComponent(cleanedId)}`
+      );
+      const unwrapped = unwrapDataPayload(response.data);
+      if (unwrapped && typeof unwrapped === 'object') {
+        const normalized = normalizeRole(unwrapped);
+        if (normalized.id) {
+          return normalized;
+        }
       }
-      return matchedRole;
-    } catch (error) {
-      throw new Error(extractRoleApiErrorMessage(error, 'Failed to load role details.'));
+      throw new Error('The requested role could not be found or may have already been deleted.');
+    } catch (directError) {
+      const directMsg = extractRoleApiErrorMessage(directError, 'Failed to load role details.');
+      if (!isMissingEndpointOrEmptyRoleError(directError, directMsg)) {
+        throw new Error(directMsg);
+      }
+
+      try {
+        const roles = await this.getAllTenantRoles(tenantId);
+        const matchedRole = roles.find((role) => role.id === cleanedId);
+        if (!matchedRole) {
+          throw new Error('The requested role could not be found or may have already been deleted.');
+        }
+        return matchedRole;
+      } catch (fallbackError) {
+        throw new Error(extractRoleApiErrorMessage(fallbackError, directMsg));
+      }
     }
   },
 

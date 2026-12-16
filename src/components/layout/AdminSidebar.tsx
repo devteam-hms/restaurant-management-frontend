@@ -137,7 +137,7 @@ export const AdminSidebar: React.FC = () => {
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-success inline-block shrink-0" />
                   <p className="text-[10px] text-muted uppercase tracking-wider truncate">
-                    {user?.roles?.[0] || 'OWNER'} {tenant?.tenant_id ? `• ${tenant.tenant_id}` : (user?.tenant_id ? `• ${user.tenant_id}` : '')}
+                    {user?.custom_role_name || user?.roles?.[0] || 'OWNER'} {tenant?.tenant_id ? `• ${tenant.tenant_id}` : (user?.tenant_id ? `• ${user.tenant_id}` : '')}
                   </p>
                 </div>
               </div>

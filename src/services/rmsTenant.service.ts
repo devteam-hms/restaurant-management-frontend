@@ -1,4 +1,5 @@
 import { apiClient, extractErrorMessage } from './api';
+import { tenantApiClient, extractTenantApiErrorMessage } from './tenantApiClient';
 import { TenantItem, TenantUpdatePayload } from '@/types/tenant';
 import { PaginatedResponse } from '@/types/api';
 import { TokenStorage } from '@/lib/token-storage';
@@ -77,11 +78,19 @@ export const rmsTenantService = {
     }
 
     try {
-      const response = await apiClient.put<TenantItem>(`/tenants/${encodeURIComponent(tenantId)}`, {
+      const response = await tenantApiClient.put<any>(`/tenants/${encodeURIComponent(tenantId)}`, {
+        name: payload.tenant_name,
         tenant_name: payload.tenant_name,
         description: payload.description,
       });
-      return response.data;
+      const raw = response.data?.data ?? response.data;
+      return {
+        tenant_id: raw?.tenant_id || raw?.id || tenantId,
+        tenant_name: raw?.tenant_name || raw?.name || payload.tenant_name || '',
+        description: raw?.description ?? payload.description ?? null,
+        created_at: raw?.created_at || raw?.createdAt || new Date().toISOString(),
+        updated_at: raw?.updated_at || raw?.updatedAt || new Date().toISOString(),
+      };
     } catch (error: any) {
       const isNetworkErr = error?.code === 'ERR_NETWORK' || !error.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
@@ -95,7 +104,7 @@ export const rmsTenantService = {
         this.saveDemoTenant(updated);
         return updated;
       }
-      throw new Error(extractErrorMessage(error));
+      throw new Error(extractTenantApiErrorMessage(error));
     }
   },
 

@@ -9,6 +9,8 @@ export interface AuthUser {
   tenant_id?: string | null;
   tenant_name?: string | null;
   branch_id?: string | null;
+  custom_role_id?: string | null;
+  custom_role_name?: string | null;
 }
 
 export interface TokenResponse {

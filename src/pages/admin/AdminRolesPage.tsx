@@ -33,6 +33,7 @@ import { useTenant } from '@/context/TenantContext';
 import { TokenStorage } from '@/lib/token-storage';
 import { roleService } from '@/services/role.service';
 import { userService } from '@/services/user.service';
+import { invitationService } from '@/services/invitation.service';
 import {
   applyConfiguredServiceScope,
   buildPermissionLookup,
@@ -63,6 +64,7 @@ export const AdminRolesPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isReadOnlyRoleView, setIsReadOnlyRoleView] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Dynamic Work Areas / Access Catalog from GET /features
@@ -119,14 +121,42 @@ export const AdminRolesPage: React.FC = () => {
       const result = await userService.getAllTenantUsers(1, 50);
       setEmployees(result.items || []);
     } catch {
-      // Keep roles management functional even if employee summary list is temporarily unavailable
+      if (resolvedTenantId) {
+        try {
+          const localRes = await invitationService.getTenantUsers(resolvedTenantId, {
+            page: 1,
+            limit: 100,
+          });
+          const mapped: TenantUser[] = (localRes.data || []).map((m) => {
+            const parts = (m.name || m.email || 'Employee').trim().split(/\s+/);
+            return {
+              id: m.user_id,
+              email: m.email,
+              firstName: parts[0] || '',
+              lastName: parts.slice(1).join(' '),
+              fullName: m.name || m.email,
+              userType: 'TENANT_USER',
+              customRoleId: m.custom_role_id || m.custom_role_name || m.role || null,
+              customRoleName: m.custom_role_name || m.role || null,
+              roleName: m.custom_role_name || m.role || null,
+              status: m.account_status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+              isActive: m.account_status === 'ACTIVE',
+              tenantId: m.tenant_id,
+            };
+          });
+          setEmployees(mapped);
+          return;
+        } catch {
+          // Ignore fallback errors cleanly
+        }
+      }
       setEmployees([]);
     }
-  }, []);
+  }, [resolvedTenantId]);
 
   const loadRoles = useCallback(
     async (silent = false) => {
-      if (!resolvedTenantId && tenantLoading) {
+      if (!resolvedTenantId) {
         return;
       }
 
@@ -136,12 +166,44 @@ export const AdminRolesPage: React.FC = () => {
         setIsLoading(true);
       }
       setLoadError(null);
+      setIsReadOnlyRoleView(false);
 
       try {
         const fetchedRoles = await roleService.getAllTenantRoles(resolvedTenantId || undefined);
         setRoles(fetchedRoles);
       } catch (err: any) {
         const message = err?.message || 'Unable to fetch your job roles right now.';
+        const isAccessDenied = /access\s*denied|permission|403/i.test(message);
+        if (isAccessDenied && resolvedTenantId) {
+          try {
+            const localRes = await invitationService.getTenantUsers(resolvedTenantId, {
+              page: 1,
+              limit: 100,
+            });
+            const derivedRoles = new Map<string, Role>();
+            (localRes.data || []).forEach((m) => {
+              const roleName = (m.custom_role_name || m.role || '').trim();
+              if (!roleName) return;
+              const roleId = m.custom_role_id || roleName;
+              if (!derivedRoles.has(roleId)) {
+                derivedRoles.set(roleId, {
+                  id: roleId,
+                  name: roleName,
+                  description: `Assigned team role (${roleName})`,
+                  userType: 'TENANT_USER',
+                  permissions: [],
+                  tenantId: resolvedTenantId,
+                });
+              }
+            });
+            setRoles(Array.from(derivedRoles.values()));
+            setIsReadOnlyRoleView(true);
+            setLoadError(null);
+            return;
+          } catch {
+            // Fall through to standard error display if local fallback also fails
+          }
+        }
         setLoadError(message);
         if (silent) {
           toastError('Refresh Failed', message);
@@ -151,17 +213,19 @@ export const AdminRolesPage: React.FC = () => {
         setIsRefreshing(false);
       }
     },
-    [resolvedTenantId, tenantLoading, toastError]
+    [resolvedTenantId, toastError]
   );
 
   useEffect(() => {
-    loadRoles(false);
-  }, [loadRoles]);
+    if (tenantLoading || !resolvedTenantId) return;
+    void loadRoles(false);
+  }, [tenantLoading, resolvedTenantId, loadRoles]);
 
   useEffect(() => {
-    loadFeatures(false);
-    loadEmployees();
-  }, [loadFeatures, loadEmployees]);
+    if (tenantLoading || !resolvedTenantId) return;
+    void loadFeatures(false);
+    void loadEmployees();
+  }, [tenantLoading, resolvedTenantId, loadFeatures, loadEmployees]);
 
   const handleRefreshAll = () => {
     loadRoles(true);
@@ -414,15 +478,17 @@ export const AdminRolesPage: React.FC = () => {
               <RotateCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleOpenCreateWizard}
-              className="gap-1.5 shadow-gold-glow"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create Role</span>
-            </Button>
+            {!isReadOnlyRoleView && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleOpenCreateWizard}
+                className="gap-1.5 shadow-gold-glow"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Role</span>
+              </Button>
+            )}
           </div>
         }
       />
@@ -433,6 +499,15 @@ export const AdminRolesPage: React.FC = () => {
           subtitle="Choose restaurant and branch context while organizing your team job roles"
           onChange={handleLocationChange}
         />
+
+        {isReadOnlyRoleView && (
+          <div className="p-3.5 rounded-xl bg-warning/10 border border-warning/30 text-xs text-foreground flex items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 text-warning shrink-0" />
+            <span>
+              Read-only view: your assigned job role does not have full role management permissions, so assigned team roles are shown here.
+            </span>
+          </div>
+        )}
 
         {/* Summary Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -687,43 +762,45 @@ export const AdminRolesPage: React.FC = () => {
                           : 'Ready to assign'}
                     </span>
 
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleOpenDetailsModal(role)}
-                        className="px-2.5 text-xs gap-1"
-                        title="View job role details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>View</span>
-                      </Button>
+                    {!isReadOnlyRoleView && (
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleOpenDetailsModal(role)}
+                          className="px-2.5 text-xs gap-1"
+                          title="View job role details"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>View</span>
+                        </Button>
 
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleOpenEditWizard(role)}
-                        className="px-2.5 text-xs gap-1"
-                        title="Edit job role"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleOpenEditWizard(role)}
+                          className="px-2.5 text-xs gap-1"
+                          title="Edit job role"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </Button>
 
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="sm"
-                        onClick={() => setRoleToDelete(role)}
-                        className="px-2.5 text-xs gap-1"
-                        title="Delete job role"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete</span>
-                      </Button>
-                    </div>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="sm"
+                          onClick={() => setRoleToDelete(role)}
+                          className="px-2.5 text-xs gap-1"
+                          title="Delete job role"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </Card>
               );

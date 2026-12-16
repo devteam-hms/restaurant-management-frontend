@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import axios from 'axios';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import {
   Search,
   Eye,
@@ -113,42 +115,65 @@ export const AdminOrdersPage: React.FC = () => {
     return allBranches.find((b) => b.branch_id === branchId) || branches.find((b) => b.branch_id === branchId);
   };
 
+  const skipInitialBranchFilterRef = useRef(true);
+
   // 1. Fetch Restaurants & Master Branches on initial mount
   useEffect(() => {
+    const controller = new AbortController();
     let isMounted = true;
     async function initData() {
       setLoadingRestaurants(true);
       try {
         const [rRes, bRes] = await Promise.all([
-          restaurantService.getRestaurants({ page: 1, limit: 100 }),
-          branchService.getBranches({ limit: 100 }).catch(() => ({ data: [] })),
+          restaurantService.getRestaurants({ page: 1, limit: 100 }, { signal: controller.signal }),
+          branchService
+            .getBranches({ limit: 100 }, { signal: controller.signal })
+            .catch((err) => {
+              if (axios.isCancel(err) || err?.code === 'ERR_CANCELED') throw err;
+              return { data: [] };
+            }),
         ]);
-        if (!isMounted) return;
+        if (!isMounted || controller.signal.aborted) return;
         setRestaurants(rRes.data || []);
-        setAllBranches(bRes.data || []);
+        const masterBranches = bRes.data || [];
+        setAllBranches(masterBranches);
+        setBranches((prev) => (prev.length === 0 ? masterBranches : prev));
       } catch (err: any) {
-        toastError('Failed to load initial data', err.message);
+        if (axios.isCancel(err) || err?.code === 'ERR_CANCELED') return;
+        if (isMounted) toastError('Failed to load initial data', err.message);
       } finally {
-        if (isMounted) setLoadingRestaurants(false);
+        if (isMounted && !controller.signal.aborted) setLoadingRestaurants(false);
       }
     }
-    initData();
+    void initData();
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, []);
 
-  // 2. Fetch Branches when filter restaurant changes
+  // 2. Fetch Branches when filter restaurant changes (skip duplicate initial mount fetch)
   useEffect(() => {
+    if (skipInitialBranchFilterRef.current) {
+      skipInitialBranchFilterRef.current = false;
+      if (!selectedRestaurantId) {
+        return;
+      }
+    }
+
+    const controller = new AbortController();
     let isMounted = true;
     async function fetchBranchesForRestaurant() {
       setLoadingBranches(true);
       try {
-        const res = await branchService.getBranches({
-          restaurant_id: selectedRestaurantId || undefined,
-          limit: 100,
-        });
-        if (!isMounted) return;
+        const res = await branchService.getBranches(
+          {
+            restaurant_id: selectedRestaurantId || undefined,
+            limit: 100,
+          },
+          { signal: controller.signal }
+        );
+        if (!isMounted || controller.signal.aborted) return;
         setBranches(res.data || []);
         // Also keep allBranches populated
         if (res.data && res.data.length > 0) {
@@ -161,48 +186,53 @@ export const AdminOrdersPage: React.FC = () => {
         }
         setSelectedBranchId('');
       } catch (err: any) {
-        toastError('Failed to load branches', err.message);
-        if (isMounted) setBranches([]);
+        if (axios.isCancel(err) || err?.code === 'ERR_CANCELED') return;
+        if (isMounted) {
+          toastError('Failed to load branches', err.message);
+          setBranches([]);
+        }
       } finally {
-        if (isMounted) setLoadingBranches(false);
+        if (isMounted && !controller.signal.aborted) setLoadingBranches(false);
       }
     }
-    fetchBranchesForRestaurant();
+    void fetchBranchesForRestaurant();
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [selectedRestaurantId]);
 
   // 3. Fetch Orders for the selected branch with Live Sync Polling
-  const loadOrders = (silent = false) => {
-    if (silent) {
-      setIsRefreshing(true);
-    }
-    dispatch(
-      fetchOrders({
-        branch_id: selectedBranchId || undefined,
-        limit: 50,
-      })
-    )
-      .unwrap()
-      .catch((e: any) => {
-        if (!silent) {
-          toastError('Failed to load orders', typeof e === 'string' ? e : e?.message || 'Error');
-        }
-      })
-      .finally(() => {
-        setIsRefreshing(false);
-      });
-  };
+  const loadOrders = useCallback(
+    (silent = false) => {
+      if (silent) {
+        setIsRefreshing(true);
+      }
+      return dispatch(
+        fetchOrders({
+          branch_id: selectedBranchId || undefined,
+          limit: 50,
+        })
+      )
+        .unwrap()
+        .catch((e: any) => {
+          if (!silent) {
+            toastError('Failed to load orders', typeof e === 'string' ? e : e?.message || 'Error');
+          }
+        })
+        .finally(() => {
+          setIsRefreshing(false);
+        });
+    },
+    [dispatch, selectedBranchId, toastError]
+  );
 
   useEffect(() => {
-    loadOrders();
-    // Live polling every 8s so new kitchen tickets update automatically
-    const interval = setInterval(() => {
-      loadOrders(true);
-    }, 8000);
-    return () => clearInterval(interval);
-  }, [selectedBranchId]);
+    void loadOrders();
+  }, [loadOrders]);
+
+  // Live polling every 8s only when tab is visible and no previous poll is in flight
+  useVisibilityPolling(() => loadOrders(true), 8000);
 
   useEffect(() => {
     if (!selectedOrder) {

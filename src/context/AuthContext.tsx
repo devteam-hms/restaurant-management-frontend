@@ -231,6 +231,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateCurrentUserProfile = useCallback((partial: Partial<AuthUser>) => {
     setUser((prev) => {
       if (!prev) return null;
+      const hasChanges = (Object.keys(partial) as Array<keyof AuthUser>).some(
+        (key) => prev[key] !== partial[key]
+      );
+      if (!hasChanges) return prev;
       const updated = { ...prev, ...partial };
       TokenStorage.setUser(updated);
       return updated;

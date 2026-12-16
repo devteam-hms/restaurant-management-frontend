@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { Users, Mail, UserPlus, Award, Phone, MapPin, Sparkles, Building2, Store } from 'lucide-react';
 import { customerService } from '@/services/customer.service';
 import { rmsTenantService } from '@/services/rmsTenant.service';
@@ -161,16 +162,12 @@ export const AdminCustomersPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadCustomers();
-    loadLocations();
-
-    // Live sync polling every 8 seconds so new orders and spend update automatically
-    const interval = setInterval(() => {
-      loadCustomers(true);
-    }, 8000);
-
-    return () => clearInterval(interval);
+    void loadCustomers();
+    void loadLocations();
   }, []);
+
+  // Poll every 30s only when tab is visible and no previous poll is in flight
+  useVisibilityPolling(() => loadCustomers(true), 30000);
 
   const handleSendInvitation = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -117,6 +117,9 @@ export const restaurantService = {
         total: totalCount,
       };
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -147,11 +150,14 @@ export const restaurantService = {
    * Retrieve paginated restaurants
    * GET /restaurants
    */
-  async getRestaurants(params?: {
-    page?: number;
-    limit?: number;
-    tenant_id?: string;
-  }): Promise<PaginatedResponse<RestaurantItem>> {
+  async getRestaurants(
+    params?: {
+      page?: number;
+      limit?: number;
+      tenant_id?: string;
+    },
+    options?: { signal?: AbortSignal }
+  ): Promise<PaginatedResponse<RestaurantItem>> {
     try {
       const response = await apiClient.get<PaginatedResponse<RestaurantItem>>(
         '/restaurants',
@@ -161,6 +167,7 @@ export const restaurantService = {
             limit: params?.limit ?? 50,
             ...(params?.tenant_id ? { tenant_id: params.tenant_id } : {}),
           },
+          signal: options?.signal,
         }
       );
 
@@ -177,6 +184,9 @@ export const restaurantService = {
         total: totalCount,
       };
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -236,6 +246,9 @@ export const restaurantService = {
       }
       return response.data;
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -295,6 +308,9 @@ export const restaurantService = {
       });
       return response.data;
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -335,6 +351,9 @@ export const restaurantService = {
       removeRestaurantMetadata(restaurantId);
       return response.data;
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -393,6 +412,9 @@ export const restaurantService = {
         restaurants: hydratedItems,
       };
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {

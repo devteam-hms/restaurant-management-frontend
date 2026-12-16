@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { Link } from 'react-router-dom';
 import {
   Receipt,
@@ -127,13 +128,11 @@ export const AdminBillsPage: React.FC = () => {
     ]).catch(() => {
       // Handled per-slice
     });
-    loadData();
-
-    const interval = setInterval(() => {
-      loadData(true);
-    }, 20000);
-    return () => clearInterval(interval);
+    void loadData();
   }, []);
+
+  // Poll every 20s only when tab is visible and no previous poll is in flight
+  useVisibilityPolling(() => loadData(true), 20000);
 
   // Fetch Branches when selected restaurant changes
   useEffect(() => {

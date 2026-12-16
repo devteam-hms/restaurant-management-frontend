@@ -41,6 +41,15 @@ interface VerifiedInvitation {
   expires_at: string;
 }
 
+function getEndUserFrontendUrl(): string {
+  const configured = import.meta.env.VITE_ENDUSER_FRONTEND_URL as string | undefined;
+  if (configured && configured.trim()) return configured.trim().replace(/\/+$/, '');
+  if (typeof window !== 'undefined' && window.location.port === '3001') {
+    return `${window.location.protocol}//${window.location.hostname}:3000`;
+  }
+  return 'http://localhost:3001';
+}
+
 export const CustomerRegisterPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -79,6 +88,12 @@ export const CustomerRegisterPage: React.FC = () => {
       .verifyInvitation(token)
       .then((data) => {
         if (cancelled) return;
+        if ((data.role || '').toUpperCase() === 'END_USER') {
+          window.location.replace(
+            `${getEndUserFrontendUrl()}/register?invitation=${encodeURIComponent(token)}`
+          );
+          return;
+        }
         setVerifiedInvite(data);
         setEmail(data.email || '');
         if (data.recipient_name) {
@@ -190,10 +205,16 @@ export const CustomerRegisterPage: React.FC = () => {
 
     if (verifiedInvite?.status === 'ACCEPTED') {
       toast.info('Already Activated', 'This invitation was already accepted. Please sign in.');
+      if (verifiedInvite.role.toUpperCase() === 'END_USER') {
+        window.location.replace(
+          `${getEndUserFrontendUrl()}/login?email=${encodeURIComponent(verifiedInvite.email)}`
+        );
+        return;
+      }
       navigate('/login', {
         state: {
           prefillEmail: verifiedInvite.email,
-          role: verifiedInvite.role.toUpperCase() === 'END_USER' ? 'customer' : 'admin',
+          role: 'admin',
         },
       });
       return;
@@ -214,12 +235,20 @@ export const CustomerRegisterPage: React.FC = () => {
           result.message || 'Your password is set and your RMS account is ready. Please sign in.'
         );
 
+        const prefillEmail = result.email || email.trim().toLowerCase();
+        if ((result.role || '').toUpperCase() === 'END_USER') {
+          window.location.replace(
+            `${getEndUserFrontendUrl()}/login?email=${encodeURIComponent(prefillEmail)}`
+          );
+          return;
+        }
+
         navigate('/login', {
           state: {
-            prefillEmail: result.email || email.trim().toLowerCase(),
-        role: (result.role || 'END_USER').toUpperCase() === 'END_USER' ? 'customer' : 'admin',
-      },
-      });
+            prefillEmail,
+            role: 'admin',
+          },
+        });
   } catch (err: any) {
     toast.error(
       'Activation Failed',

@@ -122,12 +122,15 @@ export const branchService = {
    * Retrieve paginated branches, optionally filtered by restaurant_id or tenant_id
    * GET /branches
    */
-  async getBranches(params?: {
-    page?: number;
-    limit?: number;
-    restaurant_id?: string;
-    tenant_id?: string;
-  }): Promise<PaginatedResponse<BranchItem>> {
+  async getBranches(
+    params?: {
+      page?: number;
+      limit?: number;
+      restaurant_id?: string;
+      tenant_id?: string;
+    },
+    options?: { signal?: AbortSignal }
+  ): Promise<PaginatedResponse<BranchItem>> {
     try {
       const response = await apiClient.get<PaginatedResponse<BranchItem>>(
         '/branches',
@@ -140,6 +143,7 @@ export const branchService = {
               : {}),
             ...(params?.tenant_id ? { tenant_id: params.tenant_id } : {}),
           },
+          signal: options?.signal,
         }
       );
 
@@ -168,6 +172,9 @@ export const branchService = {
         total: totalCount,
       };
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -216,6 +223,9 @@ export const branchService = {
         total: totalCount,
       };
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -292,6 +302,9 @@ export const branchService = {
       }
       return data;
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -368,6 +381,9 @@ export const branchService = {
       }
       return data;
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {
@@ -410,6 +426,9 @@ export const branchService = {
       removeBranchPhone(branchId);
       return response.data;
     } catch (err: any) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        throw err;
+      }
       const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
       const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
       if (isNetworkErr && enableMock) {

@@ -50,6 +50,8 @@ export const authService = {
           roles: normalizedRoles,
           tenant_id: data.user?.tenant_id || tokenTenant.tenantId || null,
           tenant_name: data.user?.tenant_name || tokenTenant.tenantName || null,
+          custom_role_id: (data.user as any)?.custom_role_id || null,
+          custom_role_name: (data.user as any)?.custom_role_name || null,
         };
 
         if (userObj.tenant_id) {

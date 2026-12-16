@@ -62,26 +62,51 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const [attachBranchLocation, setAttachBranchLocation] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setValidationError(null);
-    setShowPassword(false);
+  const prevIsOpenRef = React.useRef(false);
+  const prevInitKeyRef = React.useRef('');
+  const hadBranchPayloadRef = React.useRef(false);
 
-    if (mode === 'edit' && initialEmployee) {
-      setFirstName(initialEmployee.firstName || '');
-      setLastName(initialEmployee.lastName || '');
-      setEmail(initialEmployee.email || '');
-      setPassword('');
-      setCustomRoleId(initialEmployee.customRoleId || roles[0]?.id || '');
-    } else if (mode === 'create') {
-      setFirstName('');
-      setLastName('');
-      setEmail('');
-      setPassword('');
-      setCustomRoleId(roles[0]?.id || '');
-      setAttachBranchLocation(Boolean(branchLocationPayload));
+  useEffect(() => {
+    if (!isOpen) {
+      prevIsOpenRef.current = false;
+      hadBranchPayloadRef.current = false;
+      return;
     }
-  }, [isOpen, mode, initialEmployee, roles, branchLocationPayload]);
+
+    const initKey = `${mode}:${initialEmployee?.id ?? 'new'}`;
+    const justOpened = !prevIsOpenRef.current || prevInitKeyRef.current !== initKey;
+
+    if (justOpened) {
+      prevIsOpenRef.current = true;
+      prevInitKeyRef.current = initKey;
+      hadBranchPayloadRef.current = Boolean(branchLocationPayload);
+      setValidationError(null);
+      setShowPassword(false);
+
+      if (mode === 'edit' && initialEmployee) {
+        setFirstName(initialEmployee.firstName || '');
+        setLastName(initialEmployee.lastName || '');
+        setEmail(initialEmployee.email || '');
+        setPassword('');
+        setCustomRoleId(initialEmployee.customRoleId || roles[0]?.id || '');
+      } else if (mode === 'create') {
+        setFirstName('');
+        setLastName('');
+        setEmail('');
+        setPassword('');
+        setCustomRoleId(roles[0]?.id || '');
+        setAttachBranchLocation(Boolean(branchLocationPayload));
+      }
+    } else {
+      if (!customRoleId && roles.length > 0) {
+        setCustomRoleId(roles[0].id);
+      }
+      if (mode === 'create' && !hadBranchPayloadRef.current && branchLocationPayload) {
+        hadBranchPayloadRef.current = true;
+        setAttachBranchLocation(true);
+      }
+    }
+  }, [isOpen, mode, initialEmployee, roles, branchLocationPayload, customRoleId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,6 +205,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
               <Input
                 label="Email Address *"
                 type="email"
+                name="employee-email-input"
+                autoComplete="off"
                 placeholder="employee@restaurant.com"
                 value={email}
                 onChange={(e) => {
@@ -196,6 +223,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="employee-initial-password"
+                    autoComplete="new-password"
                     placeholder="Minimum 8 characters (letters, numbers & symbol)"
                     value={password}
                     onChange={(e) => {

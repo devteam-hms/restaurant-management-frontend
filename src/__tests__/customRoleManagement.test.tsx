@@ -170,7 +170,7 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
       }
 
       if (
-        config.url === '/roles/tenant/tenant-test-uuid' &&
+        config.url === '/roles/tenant' &&
         (config.method || 'get').toLowerCase() === 'get'
       ) {
         return {
@@ -185,6 +185,25 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
                 permissions: ['ORDER_VIEW'],
               },
             ],
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+        };
+      }
+
+      if (config.method?.toUpperCase() === 'GET' && config.url === '/roles/tenant/role-uuid-101') {
+        return {
+          data: {
+            status: 'success',
+            data: {
+              id: 'role-uuid-101',
+              name: 'Kitchen Lead',
+              description: 'Manages orders',
+              userType: 'TENANT_USER',
+              permissions: ['ORDER_VIEW'],
+            },
           },
           status: 200,
           statusText: 'OK',
@@ -238,8 +257,11 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
     await roleService.deleteRole('role-uuid-202');
 
     expect(
-      captured.filter((c) => c.method === 'GET' && c.url === '/roles/tenant/tenant-test-uuid')
-    ).toHaveLength(2);
+      captured.filter((c) => c.method === 'GET' && c.url === '/roles/tenant')
+    ).toHaveLength(1);
+    expect(
+      captured.filter((c) => c.method === 'GET' && c.url === '/roles/tenant/role-uuid-101')
+    ).toHaveLength(1);
     expect(captured.some((c) => c.url === '/roles/' || c.url?.includes('/roles/?'))).toBe(false);
     expect(captured.some((c) => c.method === 'POST' && c.url === '/roles/tenant')).toBe(true);
     expect(captured.some((c) => c.method === 'PUT' && c.url === '/roles/tenant/role-uuid-202')).toBe(true);

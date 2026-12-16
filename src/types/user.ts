@@ -33,6 +33,8 @@ export interface ManagedUserItem {
   name: string;
   email: string;
   role: 'MANAGER' | 'STAFF' | 'END_USER' | 'OWNER' | string;
+  custom_role_id?: string | null;
+  custom_role_name?: string | null;
   invitation_status: 'INVITED' | 'PENDING' | 'ACCEPTED' | 'FAILED' | 'EXPIRED' | string;
   delivery_status: 'PENDING' | 'SENT' | 'FAILED' | string;
   delivery_error?: string | null;
@@ -74,8 +76,23 @@ export interface InviteUserPayload {
   full_name: string;
   email: string;
   role: 'MANAGER' | 'STAFF' | 'END_USER';
+  custom_role_id?: string;
+  custom_role_name?: string;
   restaurant_id?: string;
   branch_id?: string;
+}
+
+export interface CreateLocalEmployeePayload {
+  first_name: string;
+  last_name: string;
+  email: string;
+  password: string;
+  role: 'MANAGER' | 'STAFF' | 'END_USER';
+  custom_role_id?: string;
+  custom_role_name?: string;
+  restaurant_id?: string;
+  branch_id?: string;
+  sync_only?: boolean;
 }
 
 // Tenant User Management API types (`https://api.fastteamdev.space/user/api/v1/users/*`)

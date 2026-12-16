@@ -25,6 +25,15 @@ const LegacyInvitationRedirect: React.FC = () => {
   return <Navigate to={`/accept-invitation${search}`} replace />;
 };
 
+const RegisterEntry: React.FC = () => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  if (params.has('invitation') || params.has('token')) {
+    return <Navigate to={`/accept-invitation${search}`} replace />;
+  }
+  return <TenantRegistrationPage />;
+};
+
 export const AppRoutes: React.FC = () => {
   return (
     <Routes>
@@ -33,7 +42,7 @@ export const AppRoutes: React.FC = () => {
 
       {/* Standalone Auth (Restaurant Owner / Admin / Staff) */}
       <Route path="/login" element={<OwnerLoginPage />} />
-      <Route path="/register" element={<TenantRegistrationPage />} />
+      <Route path="/register" element={<RegisterEntry />} />
       <Route path="/register/owner" element={<TenantRegistrationPage />} />
       <Route path="/register/organization" element={<TenantRegistrationPage />} />
       <Route path="/register/tenant" element={<TenantRegistrationPage />} />

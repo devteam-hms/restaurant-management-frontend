@@ -31,12 +31,18 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Active resolved tenant ID
   const activeTenantId = tenant?.tenant_id || user?.tenant_id || TokenStorage.getCurrentTenantId() || null;
   const loadedTenantIdRef = useRef<string | null>(null);
+  const inFlightLoadRef = useRef<{ key: string; promise: Promise<TenantItem | null> } | null>(null);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const tenantRef = useRef(tenant);
+  tenantRef.current = tenant;
 
   const loadTenantProfile = useCallback(
-    async (targetTenantId?: string | null): Promise<TenantItem | null> => {
-      if (!isAuthenticated) return null;
+    async (targetTenantId?: string | null, force = false): Promise<TenantItem | null> => {
+      const currentUser = userRef.current;
+      if (!isAuthenticated || !currentUser) return null;
 
-      const hasAdminRole = user?.roles?.some((r) =>
+      const hasAdminRole = currentUser.roles?.some((r) =>
         ['CUSTOMER', 'OWNER', 'MANAGER', 'STAFF', 'SUPER_ADMIN', 'SUPERADMIN'].includes(r.toUpperCase())
       );
 
@@ -45,54 +51,113 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return null;
       }
 
-      setIsLoading(true);
-      setError(null);
+      const requestKey = `${currentUser.id || currentUser.keycloak_id || 'anon'}:${targetTenantId || 'auto'}`;
+      if (!force && inFlightLoadRef.current && inFlightLoadRef.current.key === requestKey) {
+        return inFlightLoadRef.current.promise;
+      }
 
-      try {
-        const tokenClaims = extractTenantClaimsFromToken(TokenStorage.getAccessToken());
-        let particularId =
-          targetTenantId ||
-          user?.tenant_id ||
-          TokenStorage.getCurrentTenantId() ||
-          tokenClaims.tenantId ||
-          null;
-        let fallbackName = user?.tenant_name || tokenClaims.tenantName || null;
+      const run = async (): Promise<TenantItem | null> => {
+        setIsLoading(true);
+        setError(null);
 
-        // 1. Resolve the user's particular tenantId from /users/my-profile if not yet known from claims/user
-        if (!particularId) {
-          try {
-            const myProfile = await userService.getMyProfile();
-            if (myProfile?.tenantId) {
-              particularId = myProfile.tenantId;
+        try {
+          const latestUser = userRef.current;
+          const tokenClaims = extractTenantClaimsFromToken(TokenStorage.getAccessToken());
+          let particularId =
+            targetTenantId ||
+            latestUser?.tenant_id ||
+            TokenStorage.getCurrentTenantId() ||
+            tokenClaims.tenantId ||
+            null;
+          let fallbackName = latestUser?.tenant_name || tokenClaims.tenantName || null;
+
+          // 1. Resolve the user's particular tenantId from /users/my-profile if not yet known from claims/user
+          if (!particularId) {
+            try {
+              const myProfile = await userService.getMyProfile();
+              if (myProfile?.tenantId) {
+                particularId = myProfile.tenantId;
+              }
+              if (myProfile?.tenantName && !fallbackName) {
+                fallbackName = myProfile.tenantName;
+              }
+            } catch {
+              // /users/my-profile may be unavailable; continue with available context
             }
-            if (myProfile?.tenantName && !fallbackName) {
-              fallbackName = myProfile.tenantName;
-            }
-          } catch {
-            // /users/my-profile may be unavailable; continue with available context
           }
-        }
 
-        // 2. Check local RMS tenant store for the user's particular tenant (only fall back to first local tenant if particularId is still null)
-        const listRes = await rmsTenantService.getTenants({ limit: 50 });
-        if (listRes.data && listRes.data.length > 0) {
-          const matched = particularId
-            ? listRes.data.find((t) => t.tenant_id === particularId)
-            : listRes.data[0];
+          // 2. When particularId is known, fetch directly via GET https://api.fastteamdev.space/tenant/api/v1/tenants/{id}
+          if (particularId) {
+            TokenStorage.setCurrentTenantId(particularId);
+            try {
+              const org = await tenantService.getOrganizationById(particularId);
+              setOrganization(org);
+              const bridged: TenantItem = {
+                tenant_id: org.id || particularId,
+                tenant_name: org.name || fallbackName || 'Restaurant Business',
+                created_at: org.createdAt || new Date().toISOString(),
+                updated_at: org.updatedAt || new Date().toISOString(),
+              };
+              loadedTenantIdRef.current = bridged.tenant_id;
+              setTenant(bridged);
+              TokenStorage.setCurrentTenantId(bridged.tenant_id);
 
-          if (matched) {
+              const activeUser = userRef.current;
+              if (
+                activeUser &&
+                (activeUser.tenant_id !== bridged.tenant_id || activeUser.tenant_name !== bridged.tenant_name)
+              ) {
+                updateCurrentUserProfile({
+                  tenant_id: bridged.tenant_id,
+                  tenant_name: bridged.tenant_name,
+                });
+              }
+              return bridged;
+            } catch {
+              if (fallbackName) {
+                const bridged: TenantItem = {
+                  tenant_id: particularId,
+                  tenant_name: fallbackName,
+                  created_at: new Date().toISOString(),
+                  updated_at: new Date().toISOString(),
+                };
+                loadedTenantIdRef.current = bridged.tenant_id;
+                setTenant(bridged);
+
+                const activeUser = userRef.current;
+                if (
+                  activeUser &&
+                  (activeUser.tenant_id !== bridged.tenant_id || activeUser.tenant_name !== bridged.tenant_name)
+                ) {
+                  updateCurrentUserProfile({
+                    tenant_id: bridged.tenant_id,
+                    tenant_name: bridged.tenant_name,
+                  });
+                }
+                return bridged;
+              }
+            }
+          }
+
+          // 3. Fallback only when particularId could not be resolved from claims or profile
+          const listRes = await rmsTenantService.getTenants({ limit: 50 });
+          if (listRes.data && listRes.data.length > 0) {
+            const matched = listRes.data[0];
             loadedTenantIdRef.current = matched.tenant_id;
             setTenant(matched);
             TokenStorage.setCurrentTenantId(matched.tenant_id);
 
-            if (user && (user.tenant_id !== matched.tenant_id || user.tenant_name !== matched.tenant_name)) {
+            const activeUser = userRef.current;
+            if (
+              activeUser &&
+              (activeUser.tenant_id !== matched.tenant_id || activeUser.tenant_name !== matched.tenant_name)
+            ) {
               updateCurrentUserProfile({
                 tenant_id: matched.tenant_id,
                 tenant_name: matched.tenant_name,
               });
             }
 
-            // Opportunistically enrich enterprise organization profile via GET /tenants/{id}
             tenantService
               .getOrganizationById(matched.tenant_id)
               .then((org) => setOrganization(org))
@@ -100,72 +165,37 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             return matched;
           }
-        }
 
-        // 3. Fetch the exact particular tenant by ID via GET /tenants/{id} (never GET all)
-        if (particularId) {
-          TokenStorage.setCurrentTenantId(particularId);
-          try {
-            const org = await tenantService.getOrganizationById(particularId);
-            setOrganization(org);
-            const bridged: TenantItem = {
-              tenant_id: org.id || particularId,
-              tenant_name: org.name || fallbackName || 'Restaurant Business',
-              created_at: org.createdAt || new Date().toISOString(),
-              updated_at: org.updatedAt || new Date().toISOString(),
-            };
-            loadedTenantIdRef.current = bridged.tenant_id;
-            setTenant(bridged);
-            TokenStorage.setCurrentTenantId(bridged.tenant_id);
-            if (user && (user.tenant_id !== bridged.tenant_id || user.tenant_name !== bridged.tenant_name)) {
-              updateCurrentUserProfile({
-                tenant_id: bridged.tenant_id,
-                tenant_name: bridged.tenant_name,
-              });
-            }
-            // Provision external tenant/user into local RMS backend if not yet synced
-            void rmsTenantService.syncExternalTenant?.(bridged.tenant_id);
-            return bridged;
-          } catch {
-            if (fallbackName) {
-              const bridged: TenantItem = {
-                tenant_id: particularId,
-                tenant_name: fallbackName,
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              };
-              loadedTenantIdRef.current = bridged.tenant_id;
-              setTenant(bridged);
-              if (user && (user.tenant_id !== bridged.tenant_id || user.tenant_name !== bridged.tenant_name)) {
-                updateCurrentUserProfile({
-                  tenant_id: bridged.tenant_id,
-                  tenant_name: bridged.tenant_name,
-                });
-              }
-              return bridged;
-            }
+          setTenant(null);
+          setOrganization(null);
+          return null;
+        } catch (err: any) {
+          const msg = extractErrorMessage(err, 'Failed to retrieve tenant organization details');
+          setError(msg);
+          console.error('Error loading tenant profile:', err);
+          return null;
+        } finally {
+          if (inFlightLoadRef.current?.key === requestKey) {
+            inFlightLoadRef.current = null;
           }
+          setIsLoading(false);
         }
+      };
 
-        setTenant(null);
-        setOrganization(null);
-        return null;
-      } catch (err: any) {
-        const msg = extractErrorMessage(err, 'Failed to retrieve tenant organization details');
-        setError(msg);
-        console.error('Error loading tenant profile:', err);
-        return null;
-      } finally {
-        setIsLoading(false);
-      }
+      const promise = run();
+      inFlightLoadRef.current = { key: requestKey, promise };
+      return promise;
     },
-    [user, isAuthenticated, updateCurrentUserProfile]
+    [isAuthenticated, updateCurrentUserProfile]
   );
+
+  const userRolesKey = user?.roles?.join('|') || '';
 
   // Sync tenant when user identity or session changes
   useEffect(() => {
     if (!isAuthenticated || !user) {
       loadedTenantIdRef.current = null;
+      inFlightLoadRef.current = null;
       setTenant(null);
       setOrganization(null);
       setError(null);
@@ -179,18 +209,23 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
 
     if (isStaffOrAdmin) {
-      if (user.tenant_id && loadedTenantIdRef.current === user.tenant_id && tenant) {
+      if (
+        tenantRef.current &&
+        loadedTenantIdRef.current &&
+        (!user.tenant_id || loadedTenantIdRef.current === user.tenant_id)
+      ) {
         return;
       }
-      loadTenantProfile(user.tenant_id);
+      void loadTenantProfile(user.tenant_id);
     } else {
       loadedTenantIdRef.current = null;
+      inFlightLoadRef.current = null;
       setTenant(null);
     }
-  }, [isAuthenticated, user?.id, user?.keycloak_id, user?.tenant_id, tenant, loadTenantProfile]);
+  }, [isAuthenticated, user?.id, user?.keycloak_id, user?.tenant_id, userRolesKey, loadTenantProfile]);
 
   const refreshTenant = useCallback(async (): Promise<TenantItem | null> => {
-    return loadTenantProfile(activeTenantId);
+    return loadTenantProfile(activeTenantId, true);
   }, [loadTenantProfile, activeTenantId]);
 
   const handleUpdateTenant = useCallback(

@@ -1,7 +1,11 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { TokenStorage } from '@/lib/token-storage';
-import { ensureFreshAccessToken, isTokenExpiredOrExpiring } from '@/lib/jwt';
-import { TokenResponse } from '@/types/auth';
+import {
+  ensureFreshAccessToken,
+  isTokenExpiredOrExpiring,
+  refreshAccessTokenSingleFlight,
+} from '@/lib/jwt';
+import { attachGetDeduplication } from './httpDedupe';
 
 export const USER_API_BASE_URL =
   import.meta.env.VITE_USER_API_BASE_URL || 'https://api.fastteamdev.space/user/api/v1';
@@ -28,22 +32,7 @@ export const userApiClient: AxiosInstance = axios.create({
   timeout: 20000,
 });
 
-let isUserTokenRefreshing = false;
-let userRefreshQueue: Array<{
-  resolve: (token: string) => void;
-  reject: (err: unknown) => void;
-}> = [];
-
-const flushUserRefreshQueue = (error: unknown, newToken: string | null = null) => {
-  userRefreshQueue.forEach((pending) => {
-    if (error) {
-      pending.reject(error);
-    } else if (newToken) {
-      pending.resolve(newToken);
-    }
-  });
-  userRefreshQueue = [];
-};
+attachGetDeduplication(userApiClient, 'user');
 
 userApiClient.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
@@ -81,58 +70,15 @@ userApiClient.interceptors.response.use(
     const corsMaskedExpiredAuth =
       !error.response && isTokenExpiredOrExpiring(TokenStorage.getAccessToken());
     if ((status === 401 || corsMaskedExpiredAuth) && !originalRequest._userRetry) {
-      if (isUserTokenRefreshing) {
-        return new Promise((resolve, reject) => {
-          userRefreshQueue.push({
-            resolve: (token: string) => {
-              if (originalRequest.headers) {
-                originalRequest.headers.Authorization = `Bearer ${token}`;
-              }
-              resolve(userApiClient(originalRequest));
-            },
-            reject: (err) => reject(err),
-          });
-        });
-      }
-
-      const refreshToken = TokenStorage.getRefreshToken();
-      if (!refreshToken) {
-        TokenStorage.clearAll();
-        TokenStorage.notifyAuthExpired();
-        return Promise.reject(error);
-      }
-
       originalRequest._userRetry = true;
-      isUserTokenRefreshing = true;
-
       try {
-        const { data } = await axios.post<TokenResponse>(
-          `${AUTH_REFRESH_BASE_URL}/auth/refresh`,
-          { refresh_token: refreshToken },
-          { headers: { 'Content-Type': 'application/json' }, timeout: 15000 }
-        );
-
-        if (!data?.access_token) {
-          throw new Error('Session refresh did not return a new sign-in token.');
-        }
-
-        TokenStorage.setAccessToken(data.access_token, data.expires_in ?? undefined);
-        if (data.refresh_token) {
-          TokenStorage.setRefreshToken(data.refresh_token, data.refresh_expires_in ?? undefined);
-        }
-
-        flushUserRefreshQueue(null, data.access_token);
+        const newToken = await refreshAccessTokenSingleFlight(AUTH_REFRESH_BASE_URL);
         if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
+          originalRequest.headers.Authorization = `Bearer ${newToken}`;
         }
         return userApiClient(originalRequest);
       } catch (refreshError) {
-        flushUserRefreshQueue(refreshError, null);
-        TokenStorage.clearAll();
-        TokenStorage.notifyAuthExpired();
         return Promise.reject(refreshError);
-      } finally {
-        isUserTokenRefreshing = false;
       }
     }
 

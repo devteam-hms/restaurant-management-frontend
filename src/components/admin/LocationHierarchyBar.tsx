@@ -27,10 +27,15 @@ export const LocationHierarchyBar: React.FC<LocationHierarchyBarProps> = ({
   onChange,
 }) => {
   const dispatch = useAppDispatch();
-  const { items: restaurants, isLoading: loadingRestaurants } = useAppSelector(
-    (state) => state.restaurants
-  );
+  const {
+    items: restaurants,
+    isLoading: loadingRestaurants,
+    hasLoaded: restaurantsLoaded,
+  } = useAppSelector((state) => state.restaurants);
   const { items: branches, isLoading: loadingBranches } = useAppSelector((state) => state.branches);
+
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string>(
     () => TokenStorage.getCurrentRestaurantId() || ''
@@ -40,15 +45,15 @@ export const LocationHierarchyBar: React.FC<LocationHierarchyBarProps> = ({
   );
   const loadedRestaurantForBranches = useRef<string>('');
 
-  // Load restaurants once if store is empty
+  // Load restaurants once if not yet loaded
   useEffect(() => {
-    if (restaurants.length > 0) return;
+    if (restaurantsLoaded || loadingRestaurants) return;
     dispatch(fetchRestaurants({ page: 1, limit: 100 }))
       .unwrap()
       .catch(() => {
         // Store keeps error state cleanly without spamming unrelated pages
       });
-  }, [dispatch, restaurants.length]);
+  }, [dispatch, restaurantsLoaded, loadingRestaurants]);
 
   // Keep selectedRestaurantId valid whenever restaurants populate
   useEffect(() => {
@@ -73,7 +78,7 @@ export const LocationHierarchyBar: React.FC<LocationHierarchyBarProps> = ({
       setSelectedBranchId('');
       return;
     }
-    if (loadedRestaurantForBranches.current === selectedRestaurantId && branches.length > 0) {
+    if (loadedRestaurantForBranches.current === selectedRestaurantId) {
       return;
     }
     loadedRestaurantForBranches.current = selectedRestaurantId;
@@ -99,9 +104,10 @@ export const LocationHierarchyBar: React.FC<LocationHierarchyBarProps> = ({
         }
       })
       .catch(() => {
+        loadedRestaurantForBranches.current = '';
         setSelectedBranchId('');
       });
-  }, [selectedRestaurantId, dispatch, branches.length]);
+  }, [selectedRestaurantId, dispatch]);
 
   const scopedBranches = useMemo(
     () => branches.filter((b) => !selectedRestaurantId || b.restaurant_id === selectedRestaurantId),
@@ -135,13 +141,13 @@ export const LocationHierarchyBar: React.FC<LocationHierarchyBarProps> = ({
   );
 
   useEffect(() => {
-    onChange?.({
+    onChangeRef.current?.({
       restaurantId: selectedRestaurantId,
       branchId: selectedBranchId,
       restaurant: currentRestaurant,
       branch: currentBranch,
     });
-  }, [selectedRestaurantId, selectedBranchId, currentRestaurant, currentBranch, onChange]);
+  }, [selectedRestaurantId, selectedBranchId, currentRestaurant, currentBranch]);
 
   const handleRestaurantChange = (restaurantId: string) => {
     setSelectedRestaurantId(restaurantId);

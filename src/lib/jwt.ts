@@ -71,6 +71,62 @@ const DEFAULT_AUTH_REFRESH_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
 
 let inFlightProactiveRefresh: Promise<string | null> | null = null;
+let inFlightReactiveRefresh: Promise<string> | null = null;
+
+/**
+ * Single-flight reactive token refresh shared across all Axios clients (`apiClient`,
+ * `roleApiClient`, `tenantApiClient`, `userApiClient`) so simultaneous 401s trigger
+ * at most one `POST /auth/refresh` request.
+ */
+export async function refreshAccessTokenSingleFlight(
+  refreshBaseUrl = DEFAULT_AUTH_REFRESH_BASE_URL
+): Promise<string> {
+  if (inFlightReactiveRefresh) {
+    return inFlightReactiveRefresh;
+  }
+
+  const refreshToken = TokenStorage.getRefreshToken();
+  if (!refreshToken) {
+    TokenStorage.clearAll();
+    TokenStorage.notifyAuthExpired();
+    throw new Error('No refresh token available.');
+  }
+
+  inFlightReactiveRefresh = (async () => {
+    try {
+      const { data } = await axios.post<TokenResponse>(
+        `${refreshBaseUrl}/auth/refresh`,
+        { refresh_token: refreshToken },
+        { headers: { 'Content-Type': 'application/json' }, timeout: 15000 }
+      );
+
+      if (!data?.access_token) {
+        throw new Error('No access token in refresh response');
+      }
+
+      TokenStorage.setAccessToken(data.access_token, data.expires_in ?? undefined);
+      if (data.refresh_token) {
+        TokenStorage.setRefreshToken(
+          data.refresh_token,
+          data.refresh_expires_in ?? 604800
+        );
+      }
+      if (data.user) {
+        TokenStorage.setUser(data.user);
+      }
+
+      return data.access_token;
+    } catch (refreshError) {
+      TokenStorage.clearAll();
+      TokenStorage.notifyAuthExpired();
+      throw refreshError;
+    } finally {
+      inFlightReactiveRefresh = null;
+    }
+  })();
+
+  return inFlightReactiveRefresh;
+}
 
 /**
  * Proactively refresh an expired/expiring access token using the stored refresh token.
@@ -79,6 +135,14 @@ let inFlightProactiveRefresh: Promise<string | null> | null = null;
 export async function ensureFreshAccessToken(
   refreshBaseUrl = DEFAULT_AUTH_REFRESH_BASE_URL
 ): Promise<string | null> {
+  if (inFlightReactiveRefresh) {
+    try {
+      return await inFlightReactiveRefresh;
+    } catch {
+      return TokenStorage.getAccessToken();
+    }
+  }
+
   const currentToken = TokenStorage.getAccessToken();
   if (!currentToken) return null;
   if (!isTokenExpiredOrExpiring(currentToken)) {

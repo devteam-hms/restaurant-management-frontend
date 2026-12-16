@@ -37,7 +37,10 @@ import { Input } from '@/components/common/Input';
 import { CustomSelect } from '@/components/common/CustomSelect';
 import { LoadingSkeleton } from '@/components/common/LoadingSkeleton';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
+import { hasAnyPermission } from '@/lib/permissions';
+import { PermissionEnum } from '@/types/permissions';
 import { TokenStorage } from '@/lib/token-storage';
 import { roleService } from '@/services/role.service';
 import { buildUserLocationFromBranch, userService } from '@/services/user.service';
@@ -54,9 +57,41 @@ import {
 
 type TeamTab = 'employees' | 'invitations';
 
+function deriveBaseAccessRole(roleObj?: Role): 'MANAGER' | 'STAFF' | 'END_USER' {
+  if (!roleObj) return 'STAFF';
+  const nameLower = (roleObj.name || '').trim().toLowerCase();
+  if (nameLower === 'end_user' || nameLower === 'end user' || nameLower === 'customer') {
+    return 'END_USER';
+  }
+  if (
+    nameLower.includes('manager') ||
+    nameLower.includes('admin') ||
+    nameLower.includes('supervisor') ||
+    nameLower.includes('owner')
+  ) {
+    return 'MANAGER';
+  }
+  if (nameLower === 'staff' || nameLower.includes('staff')) {
+    return 'STAFF';
+  }
+  const perms = roleObj.permissions || [];
+  if (
+    perms.some((p) =>
+      /MANAGE_|DELETE_|INVITE_|UPDATE_BILL|GENERATE_BILL|BRANCH_UPDATE/i.test(p)
+    )
+  ) {
+    return 'MANAGER';
+  }
+  return 'STAFF';
+}
+
 export const AdminUsersPage: React.FC = () => {
+  const { user } = useAuth();
   const { tenant, tenantId: contextTenantId, isLoading: tenantLoading } = useTenant();
   const { success, error: toastError } = useToast();
+  const canManageUsers =
+    (user?.custom_role_name || '').toUpperCase() !== 'STAFF' &&
+    hasAnyPermission(user?.roles, [PermissionEnum.MANAGE_USERS, PermissionEnum.INVITE_USERS]);
   const { items: restaurants } = useAppSelector((state) => state.restaurants);
   const { items: branches } = useAppSelector((state) => state.branches);
   const resolvedTenantId =
@@ -126,7 +161,7 @@ export const AdminUsersPage: React.FC = () => {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteFullName, setInviteFullName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'MANAGER' | 'STAFF'>('STAFF');
+  const [inviteCustomRoleId, setInviteCustomRoleId] = useState('');
   const [inviteRestaurantId, setInviteRestaurantId] = useState('');
   const [inviteBranchId, setInviteBranchId] = useState('');
   const [isInviting, setIsInviting] = useState(false);
@@ -134,8 +169,8 @@ export const AdminUsersPage: React.FC = () => {
   const [selectedInviteDetails, setSelectedInviteDetails] = useState<ManagedUserItem | null>(null);
 
   const loadRoleCatalog = useCallback(async () => {
-    if (!resolvedTenantId && tenantLoading) {
-      return;
+    if (!resolvedTenantId) {
+      return [] as Role[];
     }
     setRolesLoading(true);
     try {
@@ -145,12 +180,14 @@ export const AdminUsersPage: React.FC = () => {
       ]);
       setRoles(fetchedRoles);
       setFeatures(fetchedFeatures);
+      return fetchedRoles;
     } catch {
       setRoles([]);
+      return [] as Role[];
     } finally {
       setRolesLoading(false);
     }
-  }, [resolvedTenantId, tenantLoading]);
+  }, [resolvedTenantId]);
 
   const loadMyProfile = useCallback(async () => {
     const profile = await userService.getMyProfile();
@@ -167,9 +204,93 @@ export const AdminUsersPage: React.FC = () => {
       setEmployeesError(null);
 
       try {
-        const res = await userService.getAllTenantUsers(targetPage, empLimit);
-        setEmployees(res.items);
-        setEmpTotal(res.total);
+        const [primaryOutcome, localOutcome] = await Promise.allSettled([
+          userService.getAllTenantUsers(targetPage, empLimit),
+          resolvedTenantId
+            ? invitationService.getTenantUsers(resolvedTenantId, { page: 1, limit: 100 })
+            : Promise.resolve(null),
+        ]);
+
+        const primarySucceeded = primaryOutcome.status === 'fulfilled';
+        const localUsersRes =
+          localOutcome.status === 'fulfilled' ? localOutcome.value : null;
+
+        if (!primarySucceeded && !localUsersRes) {
+          throw primaryOutcome.reason;
+        }
+
+        const res = primarySucceeded
+          ? primaryOutcome.value
+          : { items: [] as TenantUser[], page: targetPage, limit: empLimit, total: 0, totalPages: 1 };
+
+        const localByEmail = new Map<string, ManagedUserItem>();
+        (localUsersRes?.data || []).forEach((m) => {
+          const emailKey = (m.email || '').trim().toLowerCase();
+          if (emailKey && !localByEmail.has(emailKey)) {
+            localByEmail.set(emailKey, m);
+          }
+        });
+
+        const primaryItems = (res.items || []).map((u) => {
+          const emailKey = (u.email || '').trim().toLowerCase();
+          const localMatch = emailKey ? localByEmail.get(emailKey) : undefined;
+          if (!localMatch) return u;
+          const localRole = localMatch.custom_role_name || localMatch.role;
+          return {
+            ...u,
+            customRoleId: u.customRoleId || localMatch.custom_role_id || null,
+            customRoleName: localMatch.custom_role_name || u.customRoleName || localRole || null,
+            roleName: localMatch.custom_role_name || u.roleName || localRole || null,
+            restaurantName: u.restaurantName || localMatch.restaurant_name || null,
+            branchName: u.branchName || localMatch.branch_name || null,
+          };
+        });
+        const existingEmails = new Set(
+          primaryItems.map((u) => (u.email || '').trim().toLowerCase()).filter(Boolean)
+        );
+
+        const localAcceptedEmployees: TenantUser[] = (localUsersRes?.data || [])
+          .filter((m) => {
+            const emailKey = (m.email || '').trim().toLowerCase();
+            if (!emailKey || existingEmails.has(emailKey)) return false;
+            if (primarySucceeded && m.role === 'OWNER') return false;
+            if (m.invitation_status !== 'ACCEPTED') return false;
+            existingEmails.add(emailKey);
+            return true;
+          })
+          .map((m) => {
+            const parts = (m.name || m.email || 'Employee').trim().split(/\s+/);
+            return {
+              id: m.user_id,
+              email: m.email,
+              firstName: parts[0] || '',
+              lastName: parts.slice(1).join(' '),
+              fullName: m.name || m.email,
+              userType: 'TENANT_USER',
+              customRoleId: m.custom_role_id || null,
+              customRoleName: m.custom_role_name || m.role || null,
+              roleName: m.custom_role_name || m.role || null,
+              status: m.account_status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+              isActive: m.account_status === 'ACTIVE',
+              restaurantName: m.restaurant_name || null,
+              branchName: m.branch_name || null,
+              tenantId: m.tenant_id,
+              createdAt: m.invited_on || null,
+            };
+          });
+
+        const mergedItems =
+          targetPage === 1 && localAcceptedEmployees.length > 0
+            ? [...localAcceptedEmployees, ...primaryItems]
+            : primaryItems;
+
+        setEmployees(mergedItems);
+        setEmpTotal(
+          Math.max(
+            res.total + (targetPage === 1 ? localAcceptedEmployees.length : 0),
+            mergedItems.length
+          )
+        );
         setEmpTotalPages(res.totalPages);
       } catch (err: any) {
         const msg = err?.message || 'Unable to load your team employees right now.';
@@ -180,7 +301,7 @@ export const AdminUsersPage: React.FC = () => {
         setEmployeesRefreshing(false);
       }
     },
-    [empPage, toastError]
+    [empPage, resolvedTenantId, toastError]
   );
 
   const loadInvitations = useCallback(async () => {
@@ -197,8 +318,16 @@ export const AdminUsersPage: React.FC = () => {
         invitationService.getTenantUsersSummary(resolvedTenantId).catch(() => null),
       ]);
       setInvitations(listRes.data || []);
-      setInvTotal(listRes.total || 0);
-      setInvTotalPages(listRes.total_pages || Math.max(1, Math.ceil((listRes.total || 0) / 10)));
+      const resolvedTotal =
+        listRes.total ??
+        listRes.pagination?.total_records ??
+        (listRes.data || []).length;
+      setInvTotal(resolvedTotal);
+      setInvTotalPages(
+        listRes.total_pages ??
+        listRes.pagination?.total_pages ??
+        Math.max(1, Math.ceil(resolvedTotal / 10))
+      );
       if (summaryRes) setInvitationSummary(summaryRes);
     } catch (err: any) {
       setInvitationsError(err?.message || 'Unable to load email invitations right now.');
@@ -208,19 +337,22 @@ export const AdminUsersPage: React.FC = () => {
   }, [resolvedTenantId, invSearch, invStatusFilter, invPage]);
 
   useEffect(() => {
-    loadRoleCatalog();
-    loadMyProfile();
-  }, [loadRoleCatalog, loadMyProfile]);
+    if (tenantLoading || !resolvedTenantId) return;
+    void loadRoleCatalog();
+    void loadMyProfile();
+  }, [tenantLoading, resolvedTenantId, loadRoleCatalog, loadMyProfile]);
 
   useEffect(() => {
-    loadEmployees(empPage, false);
-  }, [empPage, loadEmployees]);
+    if (tenantLoading || !resolvedTenantId) return;
+    void loadEmployees(empPage, false);
+  }, [tenantLoading, resolvedTenantId, empPage, loadEmployees]);
 
   useEffect(() => {
+    if (tenantLoading || !resolvedTenantId) return;
     if (activeTab === 'invitations') {
-      loadInvitations();
+      void loadInvitations();
     }
-  }, [activeTab, loadInvitations]);
+  }, [tenantLoading, resolvedTenantId, activeTab, loadInvitations]);
 
   const handleLocationChange = useCallback((loc: SelectedLocationContext) => {
     setSelectedLocation((prev) => {
@@ -326,6 +458,10 @@ export const AdminUsersPage: React.FC = () => {
     setIsLoadingEditEmployee(true);
     setEmployeeModalOpen(true);
 
+    if (emp.id.startsWith('user_')) {
+      setIsLoadingEditEmployee(false);
+      return;
+    }
     try {
       const [freshEmployee] = await Promise.all([
         userService.getTenantUserById(emp.id),
@@ -345,6 +481,10 @@ export const AdminUsersPage: React.FC = () => {
     setIsLoadingDetails(true);
     setDetailsModalOpen(true);
 
+    if (emp.id.startsWith('user_')) {
+      setIsLoadingDetails(false);
+      return;
+    }
     try {
       const freshEmployee = await userService.getTenantUserById(emp.id);
       setViewedEmployee(freshEmployee);
@@ -365,20 +505,79 @@ export const AdminUsersPage: React.FC = () => {
   }) => {
     setEmployeeFormError(null);
     setIsSubmittingEmployee(true);
+    const selectedRoleObj = roles.find((r) => r.id === payload.customRoleId);
+    const roleLabel = selectedRoleObj?.name || roleNameMap.get(payload.customRoleId) || 'selected role';
+    const baseAccessRole = deriveBaseAccessRole(selectedRoleObj);
+
     try {
-      await userService.createTenantUser({
-        firstName: payload.firstName,
-        lastName: payload.lastName,
-        email: payload.email,
-        password: payload.password,
-        userType: 'TENANT_USER',
-        customRoleId: payload.customRoleId,
-        ...(payload.location ? { location: payload.location } : {}),
-      });
-      const roleLabel = roleNameMap.get(payload.customRoleId) || 'selected role';
+      let createdViaPrimary = false;
+      let primaryError: any = null;
+
+      try {
+        await userService.createTenantUser({
+          firstName: payload.firstName,
+          lastName: payload.lastName,
+          email: payload.email,
+          password: payload.password,
+          userType: 'TENANT_USER',
+          customRoleId: payload.customRoleId,
+          ...(payload.location ? { location: payload.location } : {}),
+        });
+        createdViaPrimary = true;
+      } catch (extErr: any) {
+        primaryError = extErr;
+      }
+
+      let localEmployeeRes: any = null;
+      let localSyncError: string | null = null;
+      if (resolvedTenantId && import.meta.env.MODE !== 'test') {
+        if (createdViaPrimary) {
+          try {
+            localEmployeeRes = await invitationService.createEmployee(resolvedTenantId, {
+              first_name: payload.firstName,
+              last_name: payload.lastName,
+              email: payload.email,
+              password: payload.password,
+              role: baseAccessRole,
+              custom_role_id: payload.customRoleId,
+              custom_role_name: selectedRoleObj?.name || roleLabel,
+              restaurant_id: selectedLocation?.restaurantId || undefined,
+              branch_id: selectedLocation?.branchId || undefined,
+              sync_only: true,
+            });
+          } catch (syncErr: any) {
+            localSyncError = syncErr?.message || 'Local backend sync failed.';
+          }
+        } else {
+          localEmployeeRes = await invitationService.createEmployee(resolvedTenantId, {
+            first_name: payload.firstName,
+            last_name: payload.lastName,
+            email: payload.email,
+            password: payload.password,
+            role: baseAccessRole,
+            custom_role_id: payload.customRoleId,
+            custom_role_name: selectedRoleObj?.name || roleLabel,
+            restaurant_id: selectedLocation?.restaurantId || undefined,
+            branch_id: selectedLocation?.branchId || undefined,
+          });
+        }
+      } else if (!createdViaPrimary && primaryError) {
+        throw primaryError;
+      }
+
+      if (localSyncError) {
+        toastError('Welcome Email Not Sent', localSyncError);
+      } else if (localEmployeeRes && localEmployeeRes.email_sent === false) {
+        toastError(
+          'Welcome Email Not Sent',
+          `Account created for ${payload.email}, but welcome email could not be delivered.`
+        );
+      }
+
       success(
         'Employee Added',
-        `${payload.firstName} ${payload.lastName} was added and assigned as ${roleLabel}.`
+        `${payload.firstName} ${payload.lastName} was added and assigned as ${roleLabel}.${localEmployeeRes?.email_sent ? ' A welcome email has been sent.' : ''
+        }`
       );
       setEmployeeModalOpen(false);
       await loadEmployees(1, true);
@@ -428,7 +627,11 @@ export const AdminUsersPage: React.FC = () => {
     if (!employeeToDelete) return;
     setIsDeletingEmployee(true);
     try {
-      await userService.deleteTenantUser(employeeToDelete.id);
+      if (employeeToDelete.id.startsWith('user_')) {
+        await invitationService.deleteUser(employeeToDelete.id);
+      } else {
+        await userService.deleteTenantUser(employeeToDelete.id);
+      }
       success('Employee Removed', `${employeeToDelete.fullName} has been removed from your team.`);
       if (viewedEmployee?.id === employeeToDelete.id) {
         setDetailsModalOpen(false);
@@ -443,6 +646,17 @@ export const AdminUsersPage: React.FC = () => {
     }
   };
 
+  const handleOpenInviteModal = async () => {
+    setInviteModalOpen(true);
+    if (roles[0]) {
+      setInviteCustomRoleId((cur) => cur || roles[0].id);
+    }
+    const fetchedRoles = await loadRoleCatalog();
+    if (fetchedRoles && fetchedRoles.length > 0) {
+      setInviteCustomRoleId((cur) => cur || fetchedRoles[0].id);
+    }
+  };
+
   const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteFullName.trim()) {
@@ -454,16 +668,28 @@ export const AdminUsersPage: React.FC = () => {
       return;
     }
 
+    const selectedCustomRole = roles.find((r) => r.id === inviteCustomRoleId);
+    if (roles.length > 0 && !selectedCustomRole) {
+      toastError('Job Role Required', 'Please select a job role for this team member.');
+      return;
+    }
+    const resolvedAccessRole = deriveBaseAccessRole(selectedCustomRole);
     setIsInviting(true);
     try {
       await invitationService.inviteUser(resolvedTenantId, {
         full_name: inviteFullName.trim(),
         email: inviteEmail.trim(),
-        role: inviteRole,
+        role: resolvedAccessRole,
+        custom_role_id: selectedCustomRole?.id || undefined,
+        custom_role_name: selectedCustomRole?.name || undefined,
         restaurant_id: inviteRestaurantId || undefined,
         branch_id: inviteBranchId || undefined,
       });
-      success('Invitation Sent', `An invitation email was sent to ${inviteEmail.trim()}.`);
+      success(
+        'Invitation Sent',
+        `An invitation email was sent to ${inviteEmail.trim()}${selectedCustomRole ? ` as ${selectedCustomRole.name}` : ''
+        }.`
+      );
       setInviteModalOpen(false);
       setInviteFullName('');
       setInviteEmail('');
@@ -543,15 +769,17 @@ export const AdminUsersPage: React.FC = () => {
               />
               <span>Refresh</span>
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleOpenAddEmployee}
-              className="gap-1.5 shadow-gold-glow"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Add Employee</span>
-            </Button>
+            {canManageUsers && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleOpenAddEmployee}
+                className="gap-1.5 shadow-gold-glow"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Add Employee</span>
+              </Button>
+            )}
           </div>
         }
       />
@@ -616,11 +844,10 @@ export const AdminUsersPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('employees')}
-              className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors flex items-center gap-2 ${
-                activeTab === 'employees'
-                  ? 'bg-primary text-background shadow-sm'
-                  : 'bg-surface border border-border text-muted hover:text-foreground'
-              }`}
+              className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors flex items-center gap-2 ${activeTab === 'employees'
+                ? 'bg-primary text-background shadow-sm'
+                : 'bg-surface border border-border text-muted hover:text-foreground'
+                }`}
             >
               <Users className="w-3.5 h-3.5" />
               <span>Team Employees</span>
@@ -632,23 +859,22 @@ export const AdminUsersPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('invitations')}
-              className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors flex items-center gap-2 ${
-                activeTab === 'invitations'
-                  ? 'bg-primary text-background shadow-sm'
-                  : 'bg-surface border border-border text-muted hover:text-foreground'
-              }`}
+              className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors flex items-center gap-2 ${activeTab === 'invitations'
+                ? 'bg-primary text-background shadow-sm'
+                : 'bg-surface border border-border text-muted hover:text-foreground'
+                }`}
             >
               <Mail className="w-3.5 h-3.5" />
               <span>Invitations &amp; Account Status</span>
             </button>
           </div>
 
-          {activeTab === 'invitations' && (
+          {activeTab === 'invitations' && canManageUsers && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setInviteModalOpen(true)}
+              onClick={handleOpenInviteModal}
               className="gap-1.5"
             >
               <Send className="w-3.5 h-3.5" />
@@ -850,28 +1076,32 @@ export const AdminUsersPage: React.FC = () => {
                                     <Eye className="w-3.5 h-3.5" />
                                     <span className="hidden xl:inline">View</span>
                                   </Button>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => handleOpenEditEmployee(emp)}
-                                    className="px-2 h-8 text-xs gap-1"
-                                    title="Edit employee or change role"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                    <span className="hidden xl:inline">Edit</span>
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="danger"
-                                    size="sm"
-                                    onClick={() => setEmployeeToDelete(emp)}
-                                    className="px-2 h-8 text-xs gap-1"
-                                    title="Remove employee"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span className="hidden xl:inline">Delete</span>
-                                  </Button>
+                                  {canManageUsers && (
+                                    <>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => handleOpenEditEmployee(emp)}
+                                        className="px-2 h-8 text-xs gap-1"
+                                        title="Edit employee or change role"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                        <span className="hidden xl:inline">Edit</span>
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="danger"
+                                        size="sm"
+                                        onClick={() => setEmployeeToDelete(emp)}
+                                        className="px-2 h-8 text-xs gap-1"
+                                        title="Remove employee"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span className="hidden xl:inline">Delete</span>
+                                      </Button>
+                                    </>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -1005,9 +1235,20 @@ export const AdminUsersPage: React.FC = () => {
                                 <p className="font-medium text-foreground">
                                   {item.name || 'Invited User'}
                                 </p>
-                                <p className="text-[10px] text-muted">
-                                  {item.branch_name || item.restaurant_name || item.role}
-                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  <Badge variant="gold" size="sm">
+                                    {item.custom_role_name ||
+                                      (item.custom_role_id
+                                        ? roleNameMap.get(item.custom_role_id)
+                                        : null) ||
+                                      item.role}
+                                  </Badge>
+                                  {(item.branch_name || item.restaurant_name) && (
+                                    <span className="text-[10px] text-muted">
+                                      {item.branch_name || item.restaurant_name}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-3.5 px-4 text-muted">{item.email}</td>
                               <td className="py-3.5 px-4">
@@ -1054,7 +1295,7 @@ export const AdminUsersPage: React.FC = () => {
                                     <Eye className="w-3.5 h-3.5" />
                                     <span className="hidden xl:inline">View</span>
                                   </Button>
-                                  {item.invitation_status !== 'ACCEPTED' && (
+                                  {canManageUsers && item.invitation_status !== 'ACCEPTED' && (
                                     <Button
                                       type="button"
                                       variant="outline"
@@ -1067,7 +1308,7 @@ export const AdminUsersPage: React.FC = () => {
                                       <span>Resend</span>
                                     </Button>
                                   )}
-                                  {item.role !== 'OWNER' && (
+                                  {canManageUsers && item.role !== 'OWNER' && (
                                     <Button
                                       type="button"
                                       variant={item.account_status === 'ACTIVE' ? 'danger' : 'outline'}
@@ -1267,25 +1508,46 @@ export const AdminUsersPage: React.FC = () => {
           />
 
           <div>
-            <label className="text-[11px] uppercase tracking-wider text-muted font-medium block mb-1.5">
-              Invitation Access Level
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              {(['STAFF', 'MANAGER'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setInviteRole(r)}
-                  className={`py-2 px-3 rounded-xl border text-xs font-medium transition-colors ${
-                    inviteRole === r
-                      ? 'bg-primary/15 border-primary text-primary'
-                      : 'bg-surface-secondary border-border text-muted hover:text-foreground'
-                  }`}
-                >
-                  {r === 'MANAGER' ? 'Manager' : 'Staff'}
-                </button>
-              ))}
+            <div className="flex items-center justify-between mb-1.5 gap-2">
+              <label
+                htmlFor="invite-custom-role-select"
+                className="text-[11px] uppercase tracking-wider text-muted font-medium"
+              >
+                Select Job Role *
+              </label>
+              <Link
+                to="/admin/roles"
+                className="text-[11px] text-primary hover:underline font-medium shrink-0"
+              >
+                Manage Job Roles →
+              </Link>
             </div>
+            {rolesLoading ? (
+              <LoadingSkeleton className="h-10 w-full rounded-xl" />
+            ) : roles.length > 0 ? (
+              <select
+                id="invite-custom-role-select"
+                value={inviteCustomRoleId}
+                onChange={(e) => setInviteCustomRoleId(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-surface-secondary border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary/60 transition-colors"
+                required
+              >
+                <option value="">Choose a job role...</option>
+                {roles.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-[11px] text-muted">
+                No custom job roles created yet —{' '}
+                <Link to="/admin/roles" className="text-primary hover:underline">
+                  create one in Roles &amp; Permissions
+                </Link>
+                .
+              </p>
+            )}
           </div>
 
           {restaurants.length > 0 && (
