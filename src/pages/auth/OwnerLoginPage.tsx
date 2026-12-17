@@ -6,10 +6,7 @@ import {
   Mail,
   Eye,
   EyeOff,
-  ShieldCheck,
   AlertCircle,
-  Sparkles,
-  Store,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { Input } from '@/components/common/Input';
@@ -112,18 +109,6 @@ export const OwnerLoginPage: React.FC = () => {
           transition={{ duration: 0.3 }}
           className="max-w-md mx-auto w-full bg-surface/90 backdrop-blur-md border border-border rounded-2xl p-8 shadow-luxury space-y-6"
         >
-          <div className="flex items-center justify-between border-b border-border/80 pb-4">
-            <div className="flex items-center gap-2 text-xs text-muted">
-              <Store className="w-4 h-4 text-primary" />
-              <span>Executive Portal</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/30 text-[11px] text-primary uppercase tracking-wider font-medium">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Tenant Admin Sign In</span>
-            </div>
-          </div>
-
           {authError && (
             <div className="p-4 rounded-xl bg-danger/15 border border-danger/30 text-danger flex items-start gap-3">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -195,44 +180,9 @@ export const OwnerLoginPage: React.FC = () => {
               className="w-full mt-4"
               isLoading={isSubmitting}
             >
-              {isSubmitting ? 'Authenticating with Keycloak...' : 'Sign In with Keycloak'}
+              {isSubmitting ? 'Signing In...' : 'Sign In'}
             </Button>
           </form>
-
-          <div className="p-3.5 rounded-xl bg-surface-secondary/60 border border-border/80 text-[11px] text-muted space-y-1">
-            <div className="flex items-center gap-1.5 text-primary font-medium">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Keycloak RBAC Demo Accounts:</span>
-            </div>
-            <div className="flex flex-col gap-1 text-[11px] font-mono pt-1 text-foreground/80">
-              <div>
-                Owner:{' '}
-                <span
-                  className="text-primary cursor-pointer hover:underline"
-                  onClick={() => {
-                    setEmailOrUsername('owner@rms.com');
-                    setPassword('admin123');
-                  }}
-                >
-                  owner@rms.com
-                </span>{' '}
-                / admin123
-              </div>
-              <div>
-                Manager:{' '}
-                <span
-                  className="text-primary cursor-pointer hover:underline"
-                  onClick={() => {
-                    setEmailOrUsername('manager@rms.com');
-                    setPassword('admin123');
-                  }}
-                >
-                  manager@rms.com
-                </span>{' '}
-                / admin123
-              </div>
-            </div>
-          </div>
 
           <div className="text-center text-xs text-muted pt-2 border-t border-border/60">
             Need to onboard a new restaurant?{' '}
