@@ -10,6 +10,8 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
 import { loyaltyService } from '@/services/loyalty.service';
+import { restaurantService } from '@/services/restaurant.service';
+import { RestaurantItem } from '@/types/restaurant';
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
 import { OrganizationProfileSection } from '@/components/tenant/OrganizationProfileSection';
 import { Button } from '@/components/common/Button';
@@ -26,6 +28,9 @@ export const AdminSettingsPage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
 
   // Loyalty Policy Configuration state
+  const [restaurants, setRestaurants] = useState<RestaurantItem[]>([]);
+  const [selectedLoyaltyRestaurantId, setSelectedLoyaltyRestaurantId] = useState<string>('');
+  const [policySourceLabel, setPolicySourceLabel] = useState<string>('');
   const [regBonus, setRegBonus] = useState<number>(100);
   const [pointValueInr, setPointValueInr] = useState<number>(1.0);
   const [minRedeemPts, setMinRedeemPts] = useState<number>(10);
@@ -44,8 +49,22 @@ export const AdminSettingsPage: React.FC = () => {
   useEffect(() => {
     const activeTid = tenant?.tenant_id || tenantId;
     if (!activeTid) return;
+    restaurantService
+      .getRestaurants({ tenant_id: activeTid, limit: 100 })
+      .then((res) => {
+        setRestaurants(res.data || []);
+      })
+      .catch(() => {});
+  }, [tenant?.tenant_id, tenantId]);
+
+  useEffect(() => {
+    const activeTid = tenant?.tenant_id || tenantId;
+    if (!activeTid) return;
     loyaltyService
-      .getPolicy({ tenant_id: activeTid })
+      .getPolicy({
+        tenant_id: activeTid,
+        restaurant_id: selectedLoyaltyRestaurantId || undefined,
+      })
       .then((pol) => {
         setRegBonus(pol.registration_bonus_points);
         setPointValueInr(pol.point_value_inr);
@@ -57,17 +76,27 @@ export const AdminSettingsPage: React.FC = () => {
             : ''
         );
         setAllowCombineDiscounts(pol.allow_combine_with_other_discounts);
+        if (selectedLoyaltyRestaurantId) {
+          setPolicySourceLabel(
+            pol.restaurant_id === selectedLoyaltyRestaurantId && !pol.is_default
+              ? 'Custom restaurant policy active'
+              : 'Inheriting tenant/default policy until saved for this restaurant'
+          );
+        } else {
+          setPolicySourceLabel(pol.is_default ? 'System default policy' : 'Tenant-wide default policy');
+        }
       })
       .catch(() => {});
-  }, [tenant?.tenant_id, tenantId]);
+  }, [tenant?.tenant_id, tenantId, selectedLoyaltyRestaurantId]);
 
   const handleSaveLoyaltyPolicy = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSavingLoyalty(true);
     try {
       const parsedMax = maxRedeemPts.trim() ? Number(maxRedeemPts) : null;
-      await loyaltyService.upsertPolicy(
+      const saved = await loyaltyService.upsertPolicy(
         {
+          restaurant_id: selectedLoyaltyRestaurantId || null,
           registration_bonus_points: Number(regBonus),
           point_value_inr: Number(pointValueInr),
           min_redemption_points: Number(minRedeemPts),
@@ -76,7 +105,16 @@ export const AdminSettingsPage: React.FC = () => {
         },
         tenant?.tenant_id || tenantId || undefined
       );
-      toast.success('Loyalty Policy Saved', 'Tenant loyalty conversion and redemption rules updated.');
+      const targetRest = restaurants.find((r) => r.restaurant_id === selectedLoyaltyRestaurantId);
+      setPolicySourceLabel(
+        selectedLoyaltyRestaurantId ? 'Custom restaurant policy active' : 'Tenant-wide default policy'
+      );
+      toast.success(
+        'Loyalty Policy Saved',
+        targetRest
+          ? `Loyalty policy updated for ${targetRest.restaurant_name} (${saved.registration_bonus_points} registration bonus pts).`
+          : `Tenant-wide loyalty policy updated (${saved.registration_bonus_points} registration bonus pts).`
+      );
     } catch (err: any) {
       toast.error('Policy Save Failed', err?.message || 'Unable to save loyalty policy');
     } finally {
@@ -321,9 +359,35 @@ export const AdminSettingsPage: React.FC = () => {
                 Loyalty Points & Redemption Policy
               </h3>
               <p className="text-xs text-muted">
-                Configure welcome bonus, point-to-rupee conversion rate, and bill redemption guardrails
+                Configure per-restaurant welcome bonus, point-to-rupee conversion rate, and bill redemption guardrails
               </p>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div className="space-y-1.5">
+              <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+                Restaurant Policy Scope
+              </label>
+              <select
+                value={selectedLoyaltyRestaurantId}
+                onChange={(e) => setSelectedLoyaltyRestaurantId(e.target.value)}
+                className="w-full bg-surface-secondary text-foreground text-sm rounded-xl px-3.5 py-2.5 border border-border focus:border-primary focus:outline-none"
+              >
+                <option value="">All Restaurants (Tenant Default)</option>
+                {restaurants.map((r) => (
+                  <option key={r.restaurant_id} value={r.restaurant_id}>
+                    {r.restaurant_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {policySourceLabel && (
+              <div className="text-xs text-muted pb-2">
+                Status:{' '}
+                <span className="font-medium text-primary">{policySourceLabel}</span>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
