@@ -1,15 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Settings,
-  ShieldCheck,
-  Key,
-  Server,
   Building2,
   UserCheck,
   AlertCircle,
   RefreshCw,
-  Clock,
-  Sparkles,
   Award,
   Save,
 } from 'lucide-react';
@@ -22,8 +16,6 @@ import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { toast } from '@/utils/toast';
 import { extractErrorMessage } from '@/utils/apiError';
-import { API_BASE_URL } from '@/services/api';
-import { formatDate } from '@/lib/utils';
 
 export const AdminSettingsPage: React.FC = () => {
   const { user } = useAuth();
@@ -212,7 +204,6 @@ export const AdminSettingsPage: React.FC = () => {
                 placeholder="e.g., Royal Thali House"
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
-                helperText="Official restaurant organization registered with RMS and Keycloak RBAC"
                 required
               />
 
@@ -228,18 +219,6 @@ export const AdminSettingsPage: React.FC = () => {
                   onChange={(e) => setTenantDescription(e.target.value)}
                 />
               </div>
-
-              {tenant?.created_at && (
-                <div className="flex items-center gap-4 text-[11px] text-muted pt-1">
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-primary/70" />
-                    Created: {formatDate(tenant.created_at)}
-                  </span>
-                  {tenant.updated_at && (
-                    <span>• Last Modified: {formatDate(tenant.updated_at)}</span>
-                  )}
-                </div>
-              )}
             </div>
 
             <div className="pt-2 flex items-center justify-between border-t border-border/80">
@@ -325,50 +304,6 @@ export const AdminSettingsPage: React.FC = () => {
                 {user?.id || user?.keycloak_id || 'Verified Keycloak Principal'}
               </p>
             </div>
-          </div>
-        </div>
-
-        {/* 3. SECURITY & KEYCLOAK IAM INTEGRATION */}
-        <div className="rounded-2xl border border-border bg-surface p-8 shadow-luxury space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b border-border/80">
-            <ShieldCheck className="w-6 h-6 text-primary" />
-            <div>
-              <h3 className="font-serif text-2xl font-normal text-foreground">
-                Security & Keycloak IAM Integration
-              </h3>
-              <p className="text-xs text-muted">Bearer token authorization & multi-tenant data isolation</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-            <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-2">
-              <div className="flex items-center gap-2 text-foreground font-semibold">
-                <Key className="w-4 h-4 text-primary" />
-                <span>Identity Provider</span>
-              </div>
-              <p className="text-muted">Keycloak Realm: <span className="font-mono text-primary">rms-realm</span></p>
-              <p className="text-muted">Token Scope: <span className="font-mono text-foreground">openid email profile roles</span></p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-2">
-              <div className="flex items-center gap-2 text-foreground font-semibold">
-                <Server className="w-4 h-4 text-primary" />
-                <span>FastAPI Base URL</span>
-              </div>
-              <p className="font-mono text-foreground">{API_BASE_URL}</p>
-              <p className="text-[11px] text-muted">Scoping: Automatic per-tenant membership validation</p>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-xl bg-surface-secondary/60 border border-border text-xs text-muted space-y-1">
-            <div className="flex items-center gap-1.5 text-primary font-medium">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Multi-Tenant Data Isolation Active:</span>
-            </div>
-            <p className="text-foreground/80 leading-relaxed text-[11px]">
-              Every database operation is securely bound to{' '}
-              <strong className="text-primary font-mono">{tenant?.tenant_id || tenantId || 'Authenticated Tenant'}</strong>. Cross-tenant queries are rejected by the backend with HTTP 403 Forbidden.
-            </p>
           </div>
         </div>
 

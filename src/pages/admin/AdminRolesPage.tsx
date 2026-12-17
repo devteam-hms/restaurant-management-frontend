@@ -468,16 +468,6 @@ export const AdminRolesPage: React.FC = () => {
         subtitle="Create custom job roles for your restaurant team and choose exactly what employees can access."
         actions={
           <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleRefreshAll}
-              disabled={isLoading || isRefreshing}
-              className="gap-1.5"
-            >
-              <RotateCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </Button>
             {!isReadOnlyRoleView && (
               <Button
                 variant="primary"

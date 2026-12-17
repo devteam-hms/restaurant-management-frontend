@@ -21,6 +21,7 @@ import {
   AlertCircle,
   Lock,
   Store,
+  RotateCw,
 } from 'lucide-react';
 import { branchService } from '@/services/branch.service';
 import { restaurantService } from '@/services/restaurant.service';
@@ -31,7 +32,6 @@ import {
   OrderItemResponseModel,
   OrderStatus,
   PaymentStatus,
-  VALID_STATUS_TRANSITIONS,
   PAYMENT_STATUS_OPTIONS,
 } from '@/types/order';
 import { BranchItem } from '@/types/branch';
@@ -56,11 +56,18 @@ import { generateBill } from '@/store/slices/billSlice';
 
 const ORDER_PROGRESSION_FLOW: OrderStatus[] = [
   'PLACED',
-  'CONFIRMED',
-  'PREPARING',
-  'READY',
   'COMPLETED',
 ];
+
+// Matches backend OrderService.VALID_STATUS_TRANSITIONS (PLACED -> COMPLETED or CANCELLED)
+const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  PLACED: ['COMPLETED', 'CANCELLED'],
+  CONFIRMED: ['COMPLETED', 'CANCELLED'],
+  PREPARING: ['COMPLETED', 'CANCELLED'],
+  READY: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
 
 export const AdminOrdersPage: React.FC = () => {
   const dispatch = useAppDispatch();
@@ -75,7 +82,7 @@ export const AdminOrdersPage: React.FC = () => {
   const [loadingBranches, setLoadingBranches] = useState<boolean>(false);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('PLACED');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Modals for existing orders
@@ -227,12 +234,18 @@ export const AdminOrdersPage: React.FC = () => {
     [dispatch, selectedBranchId, toastError]
   );
 
+  const handleRefreshOrders = useCallback(() => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    void loadOrders(false);
+  }, [isRefreshing, loadOrders]);
+
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
 
-  // Live polling every 8s only when tab is visible and no previous poll is in flight
-  useVisibilityPolling(() => loadOrders(true), 8000);
+  // Live polling every 2 minutes only when tab is visible and no previous poll is in flight
+  useVisibilityPolling(() => loadOrders(true), 2 * 60 * 1000);
 
   useEffect(() => {
     if (!selectedOrder) {
@@ -449,7 +462,7 @@ export const AdminOrdersPage: React.FC = () => {
         return;
       }
 
-      const allowedNext = VALID_STATUS_TRANSITIONS[currentStatus] || [];
+      const allowedNext = ORDER_STATUS_TRANSITIONS[currentStatus] || [];
       if (!allowedNext.includes(newStatus)) {
         toastError(
           'Invalid Status Transition',
@@ -520,7 +533,7 @@ export const AdminOrdersPage: React.FC = () => {
   // Quick single-step forward transition
   const handleQuickAdvanceStatus = async (order: OrderItemResponseModel, targetStatus: OrderStatus) => {
     try {
-      const allowedNext = VALID_STATUS_TRANSITIONS[order.order_status] || [];
+      const allowedNext = ORDER_STATUS_TRANSITIONS[order.order_status] || [];
       if (!allowedNext.includes(targetStatus)) {
         toastError('Invalid Transition', `Cannot transition from ${order.order_status} to ${targetStatus}`);
         return;
@@ -590,15 +603,28 @@ export const AdminOrdersPage: React.FC = () => {
         title="Order Management"
         subtitle="Live kitchen tickets, table orders, and authorized dining"
         actions={
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={openCreateOrderModal}
-            className="gap-1.5 shadow-gold-glow"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create New Order</span>
-          </Button>
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefreshOrders}
+              disabled={isLoading || isRefreshing}
+              className="gap-1.5"
+              aria-label="Refresh orders"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={openCreateOrderModal}
+              className="gap-1.5 shadow-gold-glow"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create New Order</span>
+            </Button>
+          </div>
         }
       />
 
@@ -658,7 +684,7 @@ export const AdminOrdersPage: React.FC = () => {
 
           {/* Status Pills */}
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-            {['ALL', 'PLACED', 'CONFIRMED', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'].map((st) => (
+            {['PLACED', 'COMPLETED'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -777,7 +803,7 @@ export const AdminOrdersPage: React.FC = () => {
 
                             {/* Quick Status Forward Progression */}
                             {(() => {
-                              const nextSteps = VALID_STATUS_TRANSITIONS[order.order_status] || [];
+                              const nextSteps = ORDER_STATUS_TRANSITIONS[order.order_status] || [];
                               const forwardStep = nextSteps.find((s) => s !== 'CANCELLED');
                               if (forwardStep) {
                                 return (
@@ -1175,7 +1201,7 @@ export const AdminOrdersPage: React.FC = () => {
 
               {/* Quick Next Transition Button */}
               {(() => {
-                const nextOptions = VALID_STATUS_TRANSITIONS[selectedOrder.order_status] || [];
+                const nextOptions = ORDER_STATUS_TRANSITIONS[selectedOrder.order_status] || [];
                 const nextStep = nextOptions.find((s) => s !== 'CANCELLED');
                 if (!nextStep) return null;
 
@@ -1276,7 +1302,7 @@ export const AdminOrdersPage: React.FC = () => {
       {statusUpdateOrder && (() => {
         const currentStatus = statusUpdateOrder.order_status;
         const isTerminal = currentStatus === 'COMPLETED' || currentStatus === 'CANCELLED';
-        const allowedNext = VALID_STATUS_TRANSITIONS[currentStatus] || [];
+        const allowedNext = ORDER_STATUS_TRANSITIONS[currentStatus] || [];
 
         return (
           <Modal
@@ -1293,7 +1319,7 @@ export const AdminOrdersPage: React.FC = () => {
                 <div className="space-y-1">
                   <p className="font-semibold text-primary">Controlled Lifecycle Transition Rules</p>
                   <p className="text-[11px] text-muted">
-                    Transitions strictly follow: <span className="font-mono text-foreground font-medium">PLACED → CONFIRMED → PREPARING → READY → COMPLETED</span> (or <span className="text-danger font-medium">CANCELLED</span>). Invalid or backwards transitions are rejected.
+                    Transitions strictly follow: <span className="font-mono text-foreground font-medium">PLACED → COMPLETED</span> (or <span className="text-danger font-medium">CANCELLED</span>). Invalid or backwards transitions are rejected.
                   </p>
                 </div>
               </div>

@@ -80,6 +80,7 @@ export const AdminMenuPage: React.FC = () => {
         }
       })
       .catch((err: any) => {
+        if (err?.name === 'ConditionError') return;
         toastError('Failed to load restaurants', err);
       });
   }, [dispatch]);
@@ -110,10 +111,22 @@ export const AdminMenuPage: React.FC = () => {
         }
       })
       .catch((err: any) => {
+        if (err?.name === 'ConditionError') return;
         toastError('Failed to load branches', err);
         setSelectedBranchId('');
       });
   }, [selectedRestaurantId, dispatch]);
+
+  // Keep selectedBranchId valid when branches are already cached in Redux
+  useEffect(() => {
+    if (!selectedRestaurantId) return;
+    const scoped = branches.filter((b) => !b.restaurant_id || b.restaurant_id === selectedRestaurantId);
+    if (scoped.length > 0 && (!selectedBranchId || !scoped.some((b) => b.branch_id === selectedBranchId))) {
+      const firstBranchId = scoped[0].branch_id;
+      setSelectedBranchId(firstBranchId);
+      dispatch(fetchMenusByBranch({ branchId: firstBranchId, params: { limit: 100 } }));
+    }
+  }, [branches, selectedRestaurantId, selectedBranchId, dispatch]);
 
   const loadMenuItems = (bId: string) => {
     if (!bId) return;

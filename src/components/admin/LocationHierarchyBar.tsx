@@ -103,7 +103,8 @@ export const LocationHierarchyBar: React.FC<LocationHierarchyBarProps> = ({
           localStorage.setItem(CURRENT_BRANCH_ID_KEY, validBranchId);
         }
       })
-      .catch(() => {
+      .catch((err: any) => {
+        if (err?.name === 'ConditionError') return;
         loadedRestaurantForBranches.current = '';
         setSelectedBranchId('');
       });

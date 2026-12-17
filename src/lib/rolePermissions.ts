@@ -145,15 +145,29 @@ const RMS_DOMAIN_KEYWORDS = [
   'rms',
 ];
 
+export function isRestaurantManagementFeature(feature: FeatureGroup): boolean {
+  const key = (feature.featureKey || '').trim().toLowerCase();
+  const display = (feature.featureDisplayName || '').trim().toLowerCase();
+  return (
+    /restaurant\s*manage(m|n)ent/i.test(key) ||
+    /restaurant\s*manage(m|n)ent/i.test(display)
+  );
+}
+
 /**
- * Partition live backend features into Restaurant Work Areas vs Additional Platform Access
- * so unrelated platform modules stay cleanly separated without ever silently dropping valid
- * backend permissions.
+ * Partition live backend features into Restaurant Work Areas vs Additional Platform Access.
+ * When the backend catalog includes a Restaurant Management feature group, only that work
+ * area is exposed in the Role Wizard so non-restaurant modules stay hidden.
  */
 export function partitionRmsWorkAreas(features: FeatureGroup[]): {
   primaryFeatures: FeatureGroup[];
   otherFeatures: FeatureGroup[];
 } {
+  const restaurantManagementFeatures = features.filter(isRestaurantManagementFeature);
+  if (restaurantManagementFeatures.length > 0) {
+    return { primaryFeatures: restaurantManagementFeatures, otherFeatures: [] };
+  }
+
   const allowlist = import.meta.env.VITE_RMS_FEATURE_SERVICES;
   const allowSet =
     typeof allowlist === 'string' && allowlist.trim()

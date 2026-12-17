@@ -82,15 +82,18 @@ export const AdminDashboardPage: React.FC = () => {
 
     try {
       const [rSettled, bSettled, oSettled, billsSettled, cSettled] = await Promise.allSettled([
-        dispatch(fetchRestaurants({ page: 1, limit: 100 })).unwrap(),
-        dispatch(fetchBranches({ limit: 100 })).unwrap(),
+        dispatch(fetchRestaurants({ page: 1, limit: 100, force: isManual })).unwrap(),
+        dispatch(fetchBranches({ limit: 100, force: isManual })).unwrap(),
         dispatch(fetchOrders({ limit: 100 })).unwrap(),
         dispatch(fetchBills({ limit: 100 })).unwrap(),
         dispatch(fetchCustomers()).unwrap(),
       ]);
 
       const rRes = rSettled.status === 'fulfilled' ? rSettled.value : { data: [], total: 0 };
-      const bRes = bSettled.status === 'fulfilled' ? bSettled.value : { data: [], total: 0 };
+      const bRes =
+        bSettled.status === 'fulfilled'
+          ? bSettled.value
+          : { data: reduxBranches || [], total: reduxBranchTotal || 0 };
       const oRes = oSettled.status === 'fulfilled' ? oSettled.value : { data: [], total: 0 };
       const billsRes = billsSettled.status === 'fulfilled' ? billsSettled.value : { data: [], total: 0 };
       const cRes = cSettled.status === 'fulfilled' ? cSettled.value : [];

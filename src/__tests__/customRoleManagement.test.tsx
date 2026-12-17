@@ -16,6 +16,7 @@ import { AdminRolesPage } from '@/pages/admin/AdminRolesPage';
 import restaurantReducer from '@/store/slices/restaurantSlice';
 import branchReducer from '@/store/slices/branchSlice';
 import { FeatureGroup, Role } from '@/types/role';
+import { partitionRmsWorkAreas } from '@/lib/rolePermissions';
 
 const makeTestStore = () =>
   configureStore({
@@ -547,4 +548,38 @@ describe('Custom Role Management — Features Catalog, Client Isolation & CRUD U
       expect(screen.queryByText('Floor Host')).toBeNull();
     });
   }, 15000);
+
+  it('filters role wizard work areas to only Restaurant Management when present in /features response', () => {
+    const backendFeatures: FeatureGroup[] = [
+      {
+        featureKey: 'User Management',
+        featureDisplayName: 'User Management',
+        serviceName: 'user-service',
+        permissions: [{ id: 'user_read', description: 'View Users' }],
+      },
+      {
+        featureKey: 'Role Management',
+        featureDisplayName: 'Role Management',
+        serviceName: 'user-service',
+        permissions: [{ id: 'role_read', description: 'View Roles' }],
+      },
+      {
+        featureKey: 'Restaurant Managenent',
+        featureDisplayName: 'manage user',
+        serviceName: 'erp-rms-service',
+        permissions: [{ id: 'manage_user', description: 'can manage user' }],
+      },
+      {
+        featureKey: 'Inventory',
+        featureDisplayName: 'Inventory',
+        serviceName: 'erp-inventory-service',
+        permissions: [{ id: 'inv_view', description: 'View Inventory' }],
+      },
+    ];
+
+    const { primaryFeatures, otherFeatures } = partitionRmsWorkAreas(backendFeatures);
+    expect(primaryFeatures).toHaveLength(1);
+    expect(primaryFeatures[0].featureKey).toBe('Restaurant Managenent');
+    expect(otherFeatures).toEqual([]);
+  });
 });

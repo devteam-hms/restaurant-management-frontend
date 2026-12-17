@@ -15,7 +15,7 @@ import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import { useAppDispatch } from '@/store/hooks';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchCustomers } from '@/store/slices/customerSlice';
 import { fetchOrders } from '@/store/slices/orderSlice';
 import { fetchBills } from '@/store/slices/billSlice';
@@ -24,6 +24,8 @@ import { fetchRestaurants } from '@/store/slices/restaurantSlice';
 
 export const AdminCustomersPage: React.FC = () => {
   const dispatch = useAppDispatch();
+  const cachedRestaurants = useAppSelector((state) => state.restaurants.items);
+  const cachedBranches = useAppSelector((state) => state.branches.items);
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -138,12 +140,14 @@ export const AdminCustomersPage: React.FC = () => {
 
   const loadLocations = async () => {
     try {
-      const [rRes, bRes] = await Promise.all([
+      const [rSettled, bSettled] = await Promise.allSettled([
         dispatch(fetchRestaurants({ page: 1, limit: 100 })).unwrap(),
         dispatch(fetchBranches({ limit: 100 })).unwrap(),
       ]);
-      const rests = rRes.data || [];
-      const brs = bRes.data || [];
+      const rests =
+        rSettled.status === 'fulfilled' ? rSettled.value.data || [] : cachedRestaurants;
+      const brs =
+        bSettled.status === 'fulfilled' ? bSettled.value.data || [] : cachedBranches;
       setRestaurants(rests);
       setBranches(brs);
 

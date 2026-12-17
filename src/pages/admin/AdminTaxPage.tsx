@@ -53,6 +53,7 @@ export const AdminTaxPage: React.FC = () => {
     dispatch(fetchTaxes())
       .unwrap()
       .catch((e: any) => {
+        if (e?.name === 'ConditionError') return;
         toastError('Failed to load tax configurations', typeof e === 'string' ? e : e?.message || 'Error');
       });
     dispatch(fetchBranches({ limit: 100 })).catch(() => {});
