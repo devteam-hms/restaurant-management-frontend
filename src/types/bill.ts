@@ -20,7 +20,10 @@ export interface BillItem {
   branch_id: string;
   branch_name?: string;
   customer_id: string;
-  customer_name?: string;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  delivery_location?: string | null;
+  is_guest_order?: boolean;
   items?: BillItemDetail[];
   subtotal: number;
   discount?: number;

@@ -302,6 +302,7 @@ export const AdminBillsPage: React.FC = () => {
         b.bill_number.toLowerCase().includes(q) ||
         b.order_id.toLowerCase().includes(q) ||
         (b.customer_name && b.customer_name.toLowerCase().includes(q)) ||
+        (b.customer_phone && b.customer_phone.toLowerCase().includes(q)) ||
         branchName.toLowerCase().includes(q) ||
         restName.toLowerCase().includes(q) ||
         (b.transaction_id && b.transaction_id.toLowerCase().includes(q));
@@ -456,9 +457,22 @@ export const AdminBillsPage: React.FC = () => {
                           <span className="font-mono text-xs text-foreground/90 block">
                             #{bill.order_id}
                           </span>
-                          {bill.customer_id && (
-                            <span className="text-[10px] font-mono text-muted truncate max-w-[120px] block mt-0.5" title={bill.customer_id}>
-                              Cust: {bill.customer_id}
+                          <div className="flex items-center gap-1 mt-0.5">
+                            <span
+                              className="text-[11px] font-medium text-foreground truncate max-w-[130px]"
+                              title={bill.customer_name || bill.customer_id}
+                            >
+                              {bill.customer_name || bill.customer_id || 'Guest'}
+                            </span>
+                            {bill.is_guest_order && (
+                              <span className="px-1 py-0.2 rounded text-[9px] bg-primary/10 text-primary border border-primary/20 font-semibold uppercase">
+                                Guest
+                              </span>
+                            )}
+                          </div>
+                          {bill.customer_phone && (
+                            <span className="text-[10px] font-mono text-muted block">
+                              {bill.customer_phone}
                             </span>
                           )}
                         </td>
@@ -682,6 +696,31 @@ export const AdminBillsPage: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <span className="text-muted block text-[11px]">Customer Name:</span>
+                <span className="font-medium text-foreground inline-flex items-center gap-1.5">
+                  <span>{selectedBill.customer_name || selectedBill.customer_id || 'Guest'}</span>
+                  {selectedBill.is_guest_order && (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] bg-primary/10 text-primary border border-primary/20 font-semibold uppercase">
+                      Guest
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="text-right">
+                <span className="text-muted block text-[11px]">Phone Number:</span>
+                <span className="font-mono font-medium text-foreground">
+                  {selectedBill.customer_phone || 'Not provided'}
+                </span>
+              </div>
+              {selectedBill.delivery_location && (
+                <div className="col-span-2">
+                  <span className="text-muted block text-[11px]">Guest Location:</span>
+                  <span className="font-medium text-foreground">
+                    {selectedBill.delivery_location}
+                  </span>
+                </div>
+              )}
               <div>
                 <span className="text-muted block text-[11px]">Branch Location:</span>
                 <span className="font-medium text-foreground">

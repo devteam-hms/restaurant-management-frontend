@@ -44,7 +44,10 @@ export interface OrderItemResponseModel {
   branch_id: string;
   branch_name?: string;
   customer_id: string;
-  customer_name?: string;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  delivery_location?: string | null;
+  is_guest_order?: boolean;
   items: OrderItem[];
   subtotal?: number;
   tax_amount?: number;

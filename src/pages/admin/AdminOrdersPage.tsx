@@ -588,6 +588,7 @@ export const AdminOrdersPage: React.FC = () => {
     const matchesSearch =
       o.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (o.customer_name && o.customer_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (o.customer_phone && o.customer_phone.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (o.branch_name && o.branch_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (o.items && o.items.some((i) => i.menu_name.toLowerCase().includes(searchQuery.toLowerCase())));
 
@@ -707,6 +708,7 @@ export const AdminOrdersPage: React.FC = () => {
               <thead>
                 <tr className="border-b border-border/80 bg-surface-secondary/60 text-[11px] uppercase tracking-wider text-muted">
                   <th className="px-3.5 py-3 font-medium whitespace-nowrap">Order ID</th>
+                  <th className="px-3.5 py-3 font-medium whitespace-nowrap">Customer</th>
                   <th className="px-3.5 py-3 font-medium whitespace-nowrap">Branch Location</th>
                   <th className="px-3.5 py-3 font-medium whitespace-nowrap">Items</th>
                   <th className="px-3.5 py-3 font-medium whitespace-nowrap">Total Amount</th>
@@ -718,13 +720,13 @@ export const AdminOrdersPage: React.FC = () => {
               <tbody className="divide-y divide-border/40">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-muted text-xs">
+                    <td colSpan={8} className="px-4 py-12 text-center text-muted text-xs">
                       Loading orders...
                     </td>
                   </tr>
                 ) : filteredOrders.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-16 text-center text-muted font-serif italic">
+                    <td colSpan={8} className="px-4 py-16 text-center text-muted font-serif italic">
                       No authorized orders found matching your filters. Click "+ Create New Order" to dispatch an order.
                     </td>
                   </tr>
@@ -745,6 +747,23 @@ export const AdminOrdersPage: React.FC = () => {
                             )}
                           </div>
                           <p className="text-[10px] text-muted mt-0.5">{formatDate(order.created_at)}</p>
+                        </td>
+
+                        {/* Customer Name & Phone */}
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-medium text-foreground truncate max-w-[140px]" title={order.customer_name || order.customer_id}>
+                              {order.customer_name || order.customer_id || 'Guest'}
+                            </span>
+                            {order.is_guest_order && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] bg-primary/10 text-primary border border-primary/20 font-semibold uppercase">
+                                Guest
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] font-mono text-muted mt-0.5">
+                            {order.customer_phone || 'No phone'}
+                          </p>
                         </td>
 
                         {/* Real Branch Location */}
@@ -1135,6 +1154,31 @@ export const AdminOrdersPage: React.FC = () => {
                   {selectedOrder.table_number ? ` — ${selectedOrder.table_number}` : ''}
                 </span>
               </div>
+              <div>
+                <span className="text-muted block">Customer Name:</span>
+                <span className="font-medium text-foreground mt-1 inline-flex items-center gap-1.5">
+                  <span>{selectedOrder.customer_name || selectedOrder.customer_id || 'Guest'}</span>
+                  {selectedOrder.is_guest_order && (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] bg-primary/10 text-primary border border-primary/20 font-semibold uppercase">
+                      Guest
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div>
+                <span className="text-muted block">Phone Number:</span>
+                <span className="font-mono font-medium text-foreground mt-1 block">
+                  {selectedOrder.customer_phone || 'Not provided'}
+                </span>
+              </div>
+              {selectedOrder.delivery_location && (
+                <div>
+                  <span className="text-muted block">Guest Location:</span>
+                  <span className="font-medium text-foreground mt-1 block">
+                    {selectedOrder.delivery_location}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Visual Controlled Lifecycle Progression Stepper */}
