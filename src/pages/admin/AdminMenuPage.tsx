@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Plus,
   Edit3,
@@ -11,9 +11,12 @@ import {
   Search,
   Store,
   UtensilsCrossed,
-  Filter
+  Filter,
+  Upload,
+  Image as ImageIcon,
+  X
 } from 'lucide-react';
-import { menuService } from '@/services/menu.service';
+import { menuService, resolveMenuImageUrl } from '@/services/menu.service';
 import { branchService } from '@/services/branch.service';
 import { restaurantService } from '@/services/restaurant.service';
 import { MenuItem } from '@/types/menu';
@@ -67,6 +70,8 @@ export const AdminMenuPage: React.FC = () => {
   const [availability, setAvailability] = useState(true);
   const [dietaryTagsStr, setDietaryTagsStr] = useState('Signature, Non-Vegetarian');
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { success, error: toastError } = useToast();
 
@@ -190,6 +195,37 @@ export const AdminMenuPage: React.FC = () => {
     setAvailability(item.status === 1);
     setDietaryTagsStr((item.dietary_tags || []).join(', '));
     setModalOpen(true);
+  };
+
+  const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      toastError('Invalid Image Format', 'Please upload a JPG, PNG, or WEBP image.');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toastError('File Too Large', 'Dish image must be 5 MB or smaller.');
+      return;
+    }
+
+    setIsUploadingImage(true);
+    try {
+      const uploadedUrl = await menuService.uploadMenuImage(
+        file,
+        selectedBranchId || undefined
+      );
+      setImageUrl(uploadedUrl);
+      success('Image Uploaded', 'Dish photo uploaded and linked to this dish.');
+    } catch (err: any) {
+      toastError('Upload Failed', err?.message || 'Unable to upload dish image.');
+    } finally {
+      setIsUploadingImage(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -405,7 +441,7 @@ export const AdminMenuPage: React.FC = () => {
                         <div className="flex items-center gap-3.5">
                           <img
                             src={
-                              item.image ||
+                              resolveMenuImageUrl(item.image) ||
                               'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=200&q=80'
                             }
                             alt={item.menu_name}
@@ -540,12 +576,75 @@ export const AdminMenuPage: React.FC = () => {
             </div>
           </div>
 
-          <Input
-            label="Dish Image URL"
-            value={imageUrl}
-            onChange={(e) => setImageUrl(e.target.value)}
-            placeholder="https://images.unsplash.com/..."
-          />
+          <div className="space-y-2">
+            <label className="block text-xs uppercase tracking-wider font-medium text-muted">
+              Dish Image (URL or Upload)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="flex-1">
+                <Input
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  placeholder="https://images.unsplash.com/..."
+                />
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                isLoading={isUploadingImage}
+                onClick={() => fileInputRef.current?.click()}
+                className="gap-1.5 shrink-0 h-[42px]"
+              >
+                {!isUploadingImage && <Upload className="w-4 h-4" />}
+                <span>{isUploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+              </Button>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={handleImageFileUpload}
+            />
+            {imageUrl.trim() ? (
+              <div className="flex items-center justify-between gap-3 p-2 rounded-xl bg-surface-secondary border border-border">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={resolveMenuImageUrl(imageUrl)}
+                    alt="Dish preview"
+                    className="w-12 h-12 rounded-lg object-cover border border-border shrink-0 bg-surface"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).style.opacity = '0.35';
+                    }}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-foreground">Image Preview</p>
+                    <p className="text-[11px] text-muted truncate">
+                      PNG, JPG, WEBP up to 5 MB • Or paste a link above
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImageUrl('')}
+                  className="p-1.5 rounded-lg text-muted hover:text-danger hover:bg-danger/10 transition-colors shrink-0"
+                  aria-label="Clear dish image"
+                  title="Clear dish image"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full py-3 px-4 rounded-xl border border-dashed border-border hover:border-primary/50 bg-surface-secondary/50 text-xs text-muted hover:text-foreground transition-colors flex items-center justify-center gap-2"
+              >
+                <ImageIcon className="w-4 h-4 text-primary/80 shrink-0" />
+                <span>Paste a link above or click here to upload JPG, PNG, WEBP (max 5 MB)</span>
+              </button>
+            )}
+          </div>
 
           <Input
             label="Short Description"
@@ -584,7 +683,13 @@ export const AdminMenuPage: React.FC = () => {
               <Button type="button" variant="ghost" onClick={() => setModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" isLoading={isSaving} className="shadow-gold-glow">
+              <Button
+                type="submit"
+                variant="primary"
+                isLoading={isSaving}
+                disabled={isUploadingImage}
+                className="shadow-gold-glow"
+              >
                 {editingItem ? 'Save Changes' : 'Create Dish'}
               </Button>
             </div>

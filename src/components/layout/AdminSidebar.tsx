@@ -52,7 +52,7 @@ export const AdminSidebar: React.FC = () => {
       )}
     >
       {/* Brand Header */}
-      <div className="p-5 border-b border-border/80 flex items-center justify-between shrink-0">
+      <div className="relative min-h-[5.75rem] px-5 py-4 border-b border-border/80 flex items-center justify-between shrink-0">
         {!collapsed ? (
           <div className="flex items-center gap-3 overflow-hidden">
             <span className="text-xs font-bold text-primary font-serif tracking-wider flex items-center justify-center w-7 h-7 rounded-full border border-primary/40 shrink-0">
@@ -82,7 +82,7 @@ export const AdminSidebar: React.FC = () => {
           onClick={() => setCollapsed(!collapsed)}
           className={cn(
             'p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-surface-secondary transition-colors',
-            collapsed && 'hidden sm:block absolute -right-3.5 top-6 bg-surface border border-border rounded-full'
+            collapsed && 'hidden sm:block absolute -right-3.5 top-1/2 -translate-y-1/2 bg-surface border border-border rounded-full'
           )}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >

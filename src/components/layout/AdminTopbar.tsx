@@ -15,8 +15,8 @@ export const AdminTopbar: React.FC<AdminTopbarProps> = ({ title, subtitle, actio
   const { tenant } = useTenant();
 
   return (
-    <header className="min-h-[5.25rem] py-4 px-4 sm:px-6 lg:px-8 border-b border-border/80 bg-surface/80 backdrop-blur-md sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 transition-colors">
-      <div className="py-1 min-w-0">
+    <header className="min-h-[5.75rem] py-4 px-4 sm:px-6 lg:px-8 border-b border-border/80 bg-surface/80 backdrop-blur-md sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 transition-colors">
+      <div className="min-w-0">
         <h1 className="font-serif text-xl sm:text-2xl font-normal text-foreground tracking-wide leading-tight truncate">
           {title}
         </h1>

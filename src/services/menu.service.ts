@@ -1,4 +1,4 @@
-import { apiClient, extractErrorMessage } from './api';
+import { API_BASE_URL, apiClient, extractErrorMessage } from './api';
 import { PaginatedResponse } from '@/types/api';
 import {
   MenuItem,
@@ -7,6 +7,17 @@ import {
   GetMenusByBranchParams,
 } from '@/types/menu';
 import { INITIAL_MENUS } from './mockData';
+
+export function resolveMenuImageUrl(url?: string | null): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/uploads')) {
+    const serverHost = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+    return `${serverHost}${trimmed}`;
+  }
+  return trimmed;
+}
 
 const MENUS_STORAGE_KEY = 'rms_menus_cache';
 
@@ -288,6 +299,34 @@ export const menuService = {
           limit: params.limit || 100,
           total_pages: Math.ceil(items.length / (params.limit || 100)) || 1,
         };
+      }
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Upload a dish image file (JPG, PNG, WEBP up to 5 MB)
+   * POST /menus/upload-image
+   */
+  async uploadMenuImage(file: File, branchId?: string): Promise<string> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await apiClient.post<{ image_url: string }>('/menus/upload-image', formData, {
+        params: branchId ? { branch_id: branchId } : undefined,
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return response.data.image_url;
+    } catch (err: any) {
+      const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
+      const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
+      if (isNetworkErr && enableMock) {
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => reject(new Error('Failed to read image file'));
+          reader.readAsDataURL(file);
+        });
       }
       throw new Error(extractErrorMessage(err));
     }

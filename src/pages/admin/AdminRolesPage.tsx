@@ -43,7 +43,7 @@ import {
 } from '@/lib/rolePermissions';
 import { formatDate } from '@/lib/utils';
 import { FeatureGroup, Role } from '@/types/role';
-import { TenantUser } from '@/types/user';
+import { ManagedUserItem, TenantUser } from '@/types/user';
 
 export const AdminRolesPage: React.FC = () => {
   const { tenant, tenantId: contextTenantId, isLoading: tenantLoading } = useTenant();
@@ -61,6 +61,7 @@ export const AdminRolesPage: React.FC = () => {
   // Roles & Employees State
   const [roles, setRoles] = useState<Role[]>([]);
   const [employees, setEmployees] = useState<TenantUser[]>([]);
+  const [employeesLoading, setEmployeesLoading] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -117,40 +118,102 @@ export const AdminRolesPage: React.FC = () => {
   }, []);
 
   const loadEmployees = useCallback(async () => {
+    setEmployeesLoading(true);
     try {
-      const result = await userService.getAllTenantUsers(1, 50);
-      setEmployees(result.items || []);
-    } catch {
-      if (resolvedTenantId) {
-        try {
-          const localRes = await invitationService.getTenantUsers(resolvedTenantId, {
-            page: 1,
-            limit: 100,
-          });
-          const mapped: TenantUser[] = (localRes.data || []).map((m) => {
-            const parts = (m.name || m.email || 'Employee').trim().split(/\s+/);
-            return {
-              id: m.user_id,
-              email: m.email,
-              firstName: parts[0] || '',
-              lastName: parts.slice(1).join(' '),
-              fullName: m.name || m.email,
-              userType: 'TENANT_USER',
-              customRoleId: m.custom_role_id || m.custom_role_name || m.role || null,
-              customRoleName: m.custom_role_name || m.role || null,
-              roleName: m.custom_role_name || m.role || null,
-              status: m.account_status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
-              isActive: m.account_status === 'ACTIVE',
-              tenantId: m.tenant_id,
-            };
-          });
-          setEmployees(mapped);
-          return;
-        } catch {
-          // Ignore fallback errors cleanly
+      const fetchAllPrimaryUsers = async (): Promise<TenantUser[]> => {
+        const firstPage = await userService.getAllTenantUsers(1, 50);
+        const collected = [...(firstPage.items || [])];
+        const maxPages = Math.min(firstPage.totalPages || 1, 5);
+        for (let pageNum = 2; pageNum <= maxPages; pageNum += 1) {
+          const nextPage = await userService.getAllTenantUsers(pageNum, 50);
+          if (!nextPage.items || nextPage.items.length === 0) break;
+          collected.push(...nextPage.items);
         }
+        return collected;
+      };
+
+      const [primaryOutcome, localOutcome] = await Promise.allSettled([
+        fetchAllPrimaryUsers(),
+        resolvedTenantId
+          ? invitationService.getTenantUsers(resolvedTenantId, { page: 1, limit: 100 })
+          : Promise.resolve(null),
+      ]);
+
+      const primarySucceeded = primaryOutcome.status === 'fulfilled';
+      const primaryRawItems = primarySucceeded ? primaryOutcome.value : [];
+      const localUsersRes =
+        localOutcome.status === 'fulfilled' ? localOutcome.value : null;
+
+      if (!primarySucceeded && !localUsersRes) {
+        setEmployees([]);
+        return;
       }
+
+      const localByEmail = new Map<string, ManagedUserItem>();
+      (localUsersRes?.data || []).forEach((m) => {
+        const emailKey = (m.email || '').trim().toLowerCase();
+        if (emailKey && !localByEmail.has(emailKey)) {
+          localByEmail.set(emailKey, m);
+        }
+      });
+
+      const primaryItems = primaryRawItems
+        .filter((u) => String(u.userType || '').toUpperCase() !== 'END_USER')
+        .map((u) => {
+          const emailKey = (u.email || '').trim().toLowerCase();
+          const localMatch = emailKey ? localByEmail.get(emailKey) : undefined;
+          if (!localMatch) return u;
+          const localRole = localMatch.custom_role_name || localMatch.role;
+          return {
+            ...u,
+            customRoleId: u.customRoleId || localMatch.custom_role_id || null,
+            customRoleName: localMatch.custom_role_name || u.customRoleName || localRole || null,
+            roleName: localMatch.custom_role_name || u.roleName || localRole || null,
+            restaurantName: u.restaurantName || localMatch.restaurant_name || null,
+            branchName: u.branchName || localMatch.branch_name || null,
+          };
+        });
+
+      const seenEmails = new Set(
+        primaryItems.map((u) => (u.email || '').trim().toLowerCase()).filter(Boolean)
+      );
+
+      const localAcceptedEmployees: TenantUser[] = (localUsersRes?.data || [])
+        .filter((m) => {
+          const emailKey = (m.email || '').trim().toLowerCase();
+          if (!emailKey || seenEmails.has(emailKey)) return false;
+          const roleUpper = (m.role || '').trim().toUpperCase();
+          if (roleUpper === 'END_USER' || roleUpper === 'CUSTOMER') return false;
+          if (primarySucceeded && roleUpper === 'OWNER') return false;
+          if (m.invitation_status !== 'ACCEPTED') return false;
+          seenEmails.add(emailKey);
+          return true;
+        })
+        .map((m) => {
+          const parts = (m.name || m.email || 'Employee').trim().split(/\s+/);
+          return {
+            id: m.user_id,
+            email: m.email,
+            firstName: parts[0] || '',
+            lastName: parts.slice(1).join(' '),
+            fullName: m.name || m.email,
+            userType: 'TENANT_USER',
+            customRoleId: m.custom_role_id || null,
+            customRoleName: m.custom_role_name || m.role || null,
+            roleName: m.custom_role_name || m.role || null,
+            status: m.account_status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+            isActive: m.account_status === 'ACTIVE',
+            restaurantName: m.restaurant_name || null,
+            branchName: m.branch_name || null,
+            tenantId: m.tenant_id,
+          };
+        });
+
+      setEmployees([...primaryItems, ...localAcceptedEmployees]);
+    } catch {
       setEmployees([]);
+    } finally {
+      setEmployeesLoading(false);
     }
   }, [resolvedTenantId]);
 
@@ -266,23 +329,48 @@ export const AdminRolesPage: React.FC = () => {
   // Map roleId -> employees assigned to that role
   const employeesByRoleId = useMemo(() => {
     const map = new Map<string, TenantUser[]>();
+    const roleIdSet = new Set(roles.map((r) => r.id));
+    const roleIdByName = new Map<string, string>();
+    roles.forEach((r) => {
+      const normalized = r.name.trim().toLowerCase();
+      if (normalized && !roleIdByName.has(normalized)) {
+        roleIdByName.set(normalized, r.id);
+      }
+    });
+
     employees.forEach((emp) => {
-      const roleId = emp.customRoleId;
-      if (!roleId) return;
-      const list = map.get(roleId) || [];
+      const directRoleId = emp.customRoleId?.trim();
+      const roleNameKey = (emp.customRoleName || emp.roleName || '').trim().toLowerCase();
+      const resolvedRoleId =
+        (directRoleId && roleIdSet.has(directRoleId) ? directRoleId : null) ||
+        (roleNameKey ? roleIdByName.get(roleNameKey) ?? null : null) ||
+        directRoleId ||
+        null;
+      if (!resolvedRoleId) return;
+      const list = map.get(resolvedRoleId) || [];
       list.push(emp);
-      map.set(roleId, list);
+      map.set(resolvedRoleId, list);
     });
     return map;
-  }, [employees]);
+  }, [employees, roles]);
 
   const totalAssignedEmployees = useMemo(() => {
-    let count = 0;
+    const assignedEmployeeIds = new Set<string>();
     employeesByRoleId.forEach((list) => {
-      count += list.length;
+      list.forEach((emp) => assignedEmployeeIds.add(emp.id));
     });
-    return count;
-  }, [employeesByRoleId]);
+    employees.forEach((emp) => {
+      if (assignedEmployeeIds.has(emp.id)) return;
+      const roleLabel = (emp.customRoleName || emp.roleName || '').trim().toUpperCase();
+      if (
+        emp.customRoleId ||
+        (roleLabel && !['OWNER', 'END_USER', 'CUSTOMER'].includes(roleLabel))
+      ) {
+        assignedEmployeeIds.add(emp.id);
+      }
+    });
+    return assignedEmployeeIds.size;
+  }, [employeesByRoleId, employees]);
 
   const filteredRoles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -520,7 +608,7 @@ export const AdminRolesPage: React.FC = () => {
               <Users className="w-4 h-4 text-warning" />
             </div>
             <div className="font-serif text-2xl sm:text-3xl font-medium text-warning">
-              {isLoading ? '—' : totalAssignedEmployees}
+              {isLoading || employeesLoading ? '—' : totalAssignedEmployees}
             </div>
             <p className="text-[10px] text-muted">Employees linked to custom job roles</p>
           </Card>
