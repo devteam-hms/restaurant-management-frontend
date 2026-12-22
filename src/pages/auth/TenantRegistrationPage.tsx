@@ -434,13 +434,12 @@ export const TenantRegistrationPage: React.FC = () => {
                   return (
                     <div
                       key={item.step}
-                      className={`py-2 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 text-center transition-colors ${
-                        isCurrent
-                          ? 'bg-primary text-background shadow-sm'
-                          : isDone
-                            ? 'bg-success/15 text-success'
-                            : 'text-muted'
-                      }`}
+                      className={`py-2 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 text-center transition-colors ${isCurrent
+                        ? 'bg-primary text-background shadow-sm'
+                        : isDone
+                          ? 'bg-success/15 text-success'
+                          : 'text-muted'
+                        }`}
                     >
                       {isDone ? (
                         <Check className="w-3.5 h-3.5 shrink-0" />
