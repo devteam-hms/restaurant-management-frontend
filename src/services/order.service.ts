@@ -24,11 +24,15 @@ export const orderService = {
           menu_id: item.menu_id,
           quantity: item.quantity,
         })),
+        customer_name: payload.customer_name?.trim() || undefined,
+        customer_phone: payload.customer_phone?.trim() || undefined,
       });
 
       const orderData = response.data;
       return {
         ...orderData,
+        customer_name: payload.customer_name?.trim() || orderData.customer_name,
+        customer_phone: payload.customer_phone?.trim() || orderData.customer_phone,
         table_number: payload.table_number || orderData.table_number || 'Table 04',
         special_instructions: payload.special_instructions || orderData.special_instructions,
         subtotal: orderData.items?.reduce((acc, cur) => acc + (cur.subtotal || cur.unit_price * cur.quantity), 0) || orderData.total_amount,
@@ -62,7 +66,8 @@ export const orderService = {
           branch_id: payload.branch_id,
           branch_name: 'Kolkata — Park Street Flagship',
           customer_id: 'cust-001',
-          customer_name: 'Aarav Sharma',
+          customer_name: payload.customer_name?.trim() || 'Aarav Sharma',
+          customer_phone: payload.customer_phone?.trim() || undefined,
           items: orderItems,
           subtotal: subtotal,
           tax_amount: tax_amount,

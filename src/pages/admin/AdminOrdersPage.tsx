@@ -111,6 +111,8 @@ export const AdminOrdersPage: React.FC = () => {
   >([]);
   const [selectedMenuIdToAdd, setSelectedMenuIdToAdd] = useState<string>('');
   const [addQuantity, setAddQuantity] = useState<number>(1);
+  const [orderCustomerName, setOrderCustomerName] = useState<string>('');
+  const [orderCustomerPhone, setOrderCustomerPhone] = useState<string>('');
   const [orderTableNumber, setOrderTableNumber] = useState<string>('Table 4');
   const [orderInstructions, setOrderInstructions] = useState<string>('');
   const [isCreatingOrder, setIsCreatingOrder] = useState<boolean>(false);
@@ -347,6 +349,8 @@ export const AdminOrdersPage: React.FC = () => {
   const openCreateOrderModal = () => {
     const initialRestId = selectedRestaurantId || (restaurants[0]?.restaurant_id || '');
     setCreateRestaurantId(initialRestId);
+    setOrderCustomerName('');
+    setOrderCustomerPhone('');
     setOrderTableNumber('Table 4');
     setOrderInstructions('');
     setDraftItems([]);
@@ -407,6 +411,17 @@ export const AdminOrdersPage: React.FC = () => {
       toastError('Validation Failed', 'Please select a branch.');
       return;
     }
+    const cleanName = orderCustomerName.trim();
+    if (cleanName.length < 2) {
+      toastError('Validation Failed', 'Please enter customer name (at least 2 characters).');
+      return;
+    }
+    const cleanPhone = orderCustomerPhone.trim();
+    const phoneDigits = cleanPhone.replace(/\D/g, '');
+    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+      toastError('Validation Failed', 'Please enter a valid customer phone number (7 to 15 digits).');
+      return;
+    }
     if (draftItems.length === 0) {
       toastError('Validation Failed', 'Please add at least one dish to the order.');
       return;
@@ -421,6 +436,8 @@ export const AdminOrdersPage: React.FC = () => {
             menu_id: item.menu_id,
             quantity: item.quantity,
           })),
+          customer_name: cleanName,
+          customer_phone: cleanPhone,
           table_number: orderTableNumber.trim() || undefined,
           special_instructions: orderInstructions.trim() || undefined,
         })
@@ -933,6 +950,25 @@ export const AdminOrdersPage: React.FC = () => {
                 )}
               </select>
             </div>
+          </div>
+
+          {/* Customer Name & Phone Number */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Customer Name"
+              value={orderCustomerName}
+              onChange={(e) => setOrderCustomerName(e.target.value)}
+              placeholder="e.g. Aarav Sharma"
+              required
+            />
+            <Input
+              label="Phone Number"
+              type="tel"
+              value={orderCustomerPhone}
+              onChange={(e) => setOrderCustomerPhone(e.target.value)}
+              placeholder="e.g. +91 98765 43210"
+              required
+            />
           </div>
 
           {/* Table Number & Special Instructions */}

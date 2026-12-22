@@ -4,8 +4,14 @@ import { PaginatedResponse } from '@/types/api';
 import { BillItem } from '@/types/bill';
 import {
   BillLoyaltyEligibility,
+  BulkWhatsappReminderPayload,
+  BulkWhatsappReminderResponse,
   CustomerLoyaltySummary,
   LoyaltyPolicy,
+  LoyaltyReminderCohortsResponse,
+  LoyaltyReminderLogItem,
+  LoyaltyReminderSettings,
+  LoyaltyReminderSettingsPayload,
   LoyaltyTransaction,
   RegistrationRewardResponse,
   UpsertLoyaltyPolicyPayload,
@@ -127,6 +133,109 @@ export const loyaltyService = {
         total_amount: totalVal,
         final_amount: totalVal,
       };
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  async getReminderSettings(params?: {
+    tenant_id?: string;
+    restaurant_id?: string;
+  }): Promise<LoyaltyReminderSettings> {
+    try {
+      const response = await apiClient.get<LoyaltyReminderSettings>(
+        '/loyalty/reminders/settings',
+        { params }
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  async upsertReminderSettings(
+    payload: LoyaltyReminderSettingsPayload,
+    tenantId?: string
+  ): Promise<LoyaltyReminderSettings> {
+    try {
+      const response = await apiClient.put<LoyaltyReminderSettings>(
+        '/loyalty/reminders/settings',
+        payload,
+        { params: tenantId ? { tenant_id: tenantId } : undefined }
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  async getReminderCohorts(params?: {
+    tenant_id?: string;
+    restaurant_id?: string;
+    registration_date?: string;
+    search?: string;
+  }): Promise<LoyaltyReminderCohortsResponse> {
+    try {
+      const response = await apiClient.get<LoyaltyReminderCohortsResponse>(
+        '/loyalty/reminders/cohorts',
+        { params }
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  async sendBulkWhatsappReminders(
+    payload: BulkWhatsappReminderPayload,
+    tenantId?: string
+  ): Promise<BulkWhatsappReminderResponse> {
+    try {
+      const response = await apiClient.post<BulkWhatsappReminderResponse>(
+        '/loyalty/reminders/send-bulk',
+        payload,
+        { params: tenantId ? { tenant_id: tenantId } : undefined }
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  async processDueWhatsappReminders(params?: {
+    tenant_id?: string;
+    restaurant_id?: string;
+  }): Promise<{
+    success: boolean;
+    cohorts_triggered: number;
+    sent: number;
+    dry_run: number;
+    skipped: number;
+    failed: number;
+  }> {
+    try {
+      const response = await apiClient.post('/loyalty/reminders/process-due', null, {
+        params,
+      });
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  async getReminderLogs(params?: {
+    tenant_id?: string;
+    restaurant_id?: string;
+    registration_date?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResponse<LoyaltyReminderLogItem>> {
+    try {
+      const response = await apiClient.get<PaginatedResponse<LoyaltyReminderLogItem>>(
+        '/loyalty/reminders/logs',
+        { params }
+      );
+      return response.data;
     } catch (err: any) {
       throw new Error(extractErrorMessage(err));
     }

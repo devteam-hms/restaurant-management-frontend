@@ -19,6 +19,7 @@ import { AdminTaxPage } from '@/pages/admin/AdminTaxPage';
 import { AdminUsersPage } from '@/pages/admin/AdminUsersPage';
 import { AdminRolesPage } from '@/pages/admin/AdminRolesPage';
 import { AdminSettingsPage } from '@/pages/admin/AdminSettingsPage';
+import { AdminLoyaltyRemindersPage } from '@/pages/admin/AdminLoyaltyRemindersPage';
 
 const LegacyInvitationRedirect: React.FC = () => {
   const { search } = useLocation();
@@ -68,6 +69,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="users" element={<AdminUsersPage />} />
         <Route path="roles" element={<AdminRolesPage />} />
         <Route path="customers" element={<AdminUsersPage />} />
+        <Route path="loyalty-reminders" element={<AdminLoyaltyRemindersPage />} />
         <Route path="settings" element={<AdminSettingsPage />} />
       </Route>
 

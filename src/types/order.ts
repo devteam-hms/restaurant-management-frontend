@@ -25,6 +25,8 @@ export interface OrderItemPayload {
 export interface CreateOrderPayload {
   branch_id: string;
   items: OrderItemPayload[];
+  customer_name?: string;
+  customer_phone?: string;
   special_instructions?: string;
   table_number?: string;
 }
