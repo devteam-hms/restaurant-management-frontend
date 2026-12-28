@@ -6,6 +6,12 @@ export type TableBookingPaymentMethod = 'CASH' | 'CARD' | 'UPI' | 'ONLINE';
 
 export type TableBookingPaymentStatus = 'PENDING' | 'PAID' | 'REFUNDED';
 
+export type TableSeatingType = 'EXCLUSIVE' | 'SHARED';
+
+export type TableBookingSource = 'RESERVATION' | 'WALK_IN';
+
+export type TableOccupancyStatus = 'AVAILABLE' | 'PARTIAL' | 'FULL';
+
 export interface TableBookingItem {
   id: string;
   receipt_number?: string | null;
@@ -18,6 +24,9 @@ export interface TableBookingItem {
   duration_hours: number;
   guests: number;
   status: TableBookingStatus;
+  seating_type?: TableSeatingType;
+  seat_numbers?: number[];
+  booking_source?: TableBookingSource;
   payment_method: TableBookingPaymentMethod;
   payment_status: TableBookingPaymentStatus;
   booking_amount: number;
@@ -39,9 +48,15 @@ export interface TableItem {
   pos_x: number;
   pos_y: number;
   rotation: number;
+  allow_shared_seating?: boolean;
   is_active: boolean;
   is_booked: boolean;
+  occupied_seats?: number;
+  available_seats?: number;
+  occupied_seat_numbers?: number[];
+  occupancy_status?: TableOccupancyStatus;
   active_booking?: TableBookingItem | null;
+  active_bookings?: TableBookingItem[];
   created_at: string;
   updated_at: string;
 }
@@ -55,6 +70,7 @@ export interface CreateTablePayload {
   pos_x?: number;
   pos_y?: number;
   rotation?: number;
+  allow_shared_seating?: boolean;
 }
 
 export interface UpdateTablePayload {
@@ -65,6 +81,7 @@ export interface UpdateTablePayload {
   pos_x?: number;
   pos_y?: number;
   rotation?: number;
+  allow_shared_seating?: boolean;
   is_active?: boolean;
 }
 
@@ -83,6 +100,9 @@ export interface CreateTableBookingPayload {
   time_slot: string;
   duration_hours?: number;
   guests?: number;
+  seating_type?: TableSeatingType;
+  seat_numbers?: number[];
+  booking_source?: TableBookingSource;
   payment_method?: TableBookingPaymentMethod;
   payment_status?: TableBookingPaymentStatus;
   booking_amount?: number;

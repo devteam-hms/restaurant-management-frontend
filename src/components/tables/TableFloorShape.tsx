@@ -1,5 +1,5 @@
 import React from 'react';
-import { TableShape } from '@/types/table';
+import { TableOccupancyStatus, TableShape } from '@/types/table';
 import { cn } from '@/lib/utils';
 
 interface ChairPos {
@@ -8,7 +8,7 @@ interface ChairPos {
   angle: number;
 }
 
-function getChairPositions(shape: TableShape, chairs: number, w: number, h: number): ChairPos[] {
+export function getChairPositions(shape: TableShape, chairs: number, w: number, h: number): ChairPos[] {
   const count = Math.max(1, Math.min(24, chairs));
   const positions: ChairPos[] = [];
 
@@ -92,6 +92,11 @@ interface TableFloorShapeProps {
   chairs: number;
   rotation: number;
   isBooked: boolean;
+  occupiedSeats?: number;
+  occupiedSeatNumbers?: number[];
+  selectedSeatNumbers?: number[];
+  occupancyStatus?: TableOccupancyStatus;
+  allowSharedSeating?: boolean;
   isSelected?: boolean;
   bookingLabel?: string | null;
   bookingTime?: string | null;
@@ -104,6 +109,11 @@ export const TableFloorShape: React.FC<TableFloorShapeProps> = ({
   chairs,
   rotation,
   isBooked,
+  occupiedSeats,
+  occupiedSeatNumbers,
+  selectedSeatNumbers,
+  occupancyStatus,
+  allowSharedSeating = false,
   isSelected = false,
   bookingLabel,
   bookingTime,
@@ -112,31 +122,66 @@ export const TableFloorShape: React.FC<TableFloorShapeProps> = ({
   const { w, h } = getTableDimensions(shape, chairs);
   const chairList = getChairPositions(shape, chairs, w, h);
 
+  const effectiveOccupiedList =
+    occupiedSeatNumbers && occupiedSeatNumbers.length > 0
+      ? occupiedSeatNumbers
+      : null;
+  const effectiveOccupied =
+    effectiveOccupiedList !== null
+      ? effectiveOccupiedList.length
+      : typeof occupiedSeats === 'number'
+        ? Math.max(0, Math.min(chairs, occupiedSeats))
+        : isBooked
+          ? chairs
+          : 0;
+  const effectiveStatus: TableOccupancyStatus =
+    occupancyStatus ||
+    (isBooked || effectiveOccupied >= chairs
+      ? 'FULL'
+      : effectiveOccupied > 0
+        ? 'PARTIAL'
+        : 'AVAILABLE');
+  const freeSeats = Math.max(0, chairs - effectiveOccupied);
+
   const tabletopClasses = cn(
     'relative flex flex-col items-center justify-center border-2 transition-all select-none text-center px-1.5',
     shape === 'round' ? 'rounded-full' : 'rounded-xl',
-    isBooked
+    effectiveStatus === 'FULL'
       ? highlightAvailable
         ? 'bg-rose-500/65 border-rose-400 text-white'
         : 'bg-rose-500/85 border-rose-400 text-white shadow-md'
-      : highlightAvailable
-        ? 'bg-emerald-500/90 border-emerald-400 text-white shadow-md'
+      : effectiveStatus === 'PARTIAL'
+        ? 'bg-amber-500/90 border-amber-300 text-white shadow-md'
         : 'bg-emerald-500/85 border-emerald-400 text-white shadow-md',
     isSelected && 'ring-2 ring-primary ring-offset-2 ring-offset-background'
   );
 
-  const chairClasses = cn(
-    'absolute w-5 h-3.5 rounded-t-md border transition-colors',
-    isBooked
-      ? 'bg-rose-500/65 border-rose-400'
-      : 'bg-emerald-500/65 border-emerald-400'
-  );
+  const getChairClass = (idx: number) => {
+    const seatNo = idx + 1;
+    const chairOccupied =
+      effectiveStatus === 'FULL' ||
+      (effectiveOccupiedList !== null
+        ? effectiveOccupiedList.includes(seatNo)
+        : effectiveStatus === 'PARTIAL' && idx < effectiveOccupied);
+    const chairSelected = !chairOccupied && Boolean(selectedSeatNumbers?.includes(seatNo));
+
+    return cn(
+      'absolute w-5 h-3.5 rounded-t-md border transition-colors',
+      chairOccupied
+        ? 'bg-rose-500/85 border-rose-400'
+        : chairSelected
+          ? 'bg-primary border-amber-200 ring-1 ring-primary'
+          : 'bg-emerald-500/80 border-emerald-400'
+    );
+  };
 
   return (
     <div
       className={cn(
         'relative flex items-center justify-center transition-opacity duration-200',
-        highlightAvailable && isBooked ? 'opacity-40 grayscale-[40%]' : 'opacity-100'
+        highlightAvailable && effectiveStatus === 'FULL'
+          ? 'opacity-40 grayscale-[40%]'
+          : 'opacity-100'
       )}
       style={{
         width: w + 34,
@@ -144,11 +189,11 @@ export const TableFloorShape: React.FC<TableFloorShapeProps> = ({
         transform: `rotate(${rotation}deg)`,
       }}
     >
-      {/* Surrounding Chairs */}
+      {/* Surrounding Chairs (Red = Occupied, Green = Free) */}
       {chairList.map((ch, idx) => (
         <div
           key={idx}
-          className={chairClasses}
+          className={getChairClass(idx)}
           style={{
             left: '50%',
             top: '50%',
@@ -166,17 +211,125 @@ export const TableFloorShape: React.FC<TableFloorShapeProps> = ({
           <span className="text-xs font-bold tracking-tight truncate max-w-[82px]">
             {tableNumber}
           </span>
-          {bookingLabel ? (
+          {effectiveStatus === 'PARTIAL' ? (
+            <span className="text-[9px] font-semibold opacity-95">
+              {effectiveOccupied}/{chairs} • {freeSeats} free
+            </span>
+          ) : bookingLabel ? (
             <span className="text-[9px] font-medium truncate max-w-[78px] opacity-95">
               {bookingLabel}
             </span>
           ) : (
-            <span className="text-[9px] opacity-80">{chairs} seats</span>
+            <span className="text-[9px] opacity-85">
+              {chairs} seats{allowSharedSeating ? ' • Shared' : ''}
+            </span>
           )}
-          {bookingTime && (
+          {bookingTime && effectiveStatus !== 'PARTIAL' && (
             <span className="text-[8px] font-mono opacity-90">{bookingTime}</span>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
+
+interface TableChairPickerProps {
+  tableNumber: string;
+  shape: TableShape;
+  chairs: number;
+  occupiedSeatNumbers: number[];
+  selectedSeatNumbers: number[];
+  requiredSeats: number;
+  onToggleSeat: (seatNo: number) => void;
+}
+
+export const TableChairPicker: React.FC<TableChairPickerProps> = ({
+  tableNumber,
+  shape,
+  chairs,
+  occupiedSeatNumbers,
+  selectedSeatNumbers,
+  requiredSeats,
+  onToggleSeat,
+}) => {
+  const base = getTableDimensions(shape, chairs);
+  const w = Math.round(base.w * 1.15);
+  const h = Math.round(base.h * 1.15);
+  const chairList = getChairPositions(shape, chairs, w + 16, h + 16);
+
+  return (
+    <div className="rounded-xl border border-border bg-surface-secondary/80 p-3 space-y-2.5">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="font-semibold text-foreground">
+          Select {requiredSeats} Chair(s)
+        </span>
+        <span className="font-mono text-primary font-semibold">
+          {selectedSeatNumbers.length > 0
+            ? selectedSeatNumbers.map((s) => `#${s}`).join(', ')
+            : 'None'}
+        </span>
+      </div>
+
+      <div className="flex items-center justify-center py-4 overflow-x-auto">
+        <div
+          className="relative flex items-center justify-center shrink-0"
+          style={{ width: w + 76, height: h + 76 }}
+        >
+          {chairList.map((ch, idx) => {
+            const seatNo = idx + 1;
+            const isTaken = occupiedSeatNumbers.includes(seatNo);
+            const isPicked = selectedSeatNumbers.includes(seatNo);
+            return (
+              <button
+                key={seatNo}
+                type="button"
+                disabled={isTaken}
+                onClick={() => onToggleSeat(seatNo)}
+                title={isTaken ? `Chair #${seatNo} occupied` : `Select Chair #${seatNo}`}
+                className={cn(
+                  'absolute w-6 h-6 rounded-md border text-[10px] font-mono font-bold flex items-center justify-center transition-all',
+                  isTaken
+                    ? 'bg-rose-500/80 border-rose-400 text-white opacity-60 cursor-not-allowed'
+                    : isPicked
+                      ? 'bg-primary border-amber-200 text-primary-foreground scale-110 shadow-md ring-2 ring-primary/50'
+                      : 'bg-emerald-500/85 border-emerald-400 text-white hover:scale-105 cursor-pointer'
+                )}
+                style={{
+                  left: '50%',
+                  top: '50%',
+                  transform: `translate(calc(-50% + ${ch.x}px), calc(-50% + ${ch.y}px))`,
+                }}
+              >
+                {seatNo}
+              </button>
+            );
+          })}
+
+          <div
+            className={cn(
+              'flex flex-col items-center justify-center border-2 border-border-gold bg-surface text-foreground text-center px-2',
+              shape === 'round' ? 'rounded-full' : 'rounded-xl'
+            )}
+            style={{ width: w, height: h }}
+          >
+            <span className="text-[11px] font-bold truncate max-w-[90px]">{tableNumber}</span>
+            <span className="text-[9px] text-muted">
+              {chairs - occupiedSeatNumbers.length} free
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-center gap-4 text-[10px] text-muted pt-1 border-t border-border/60">
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" /> Free
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-2.5 rounded-sm bg-primary inline-block" /> Your Choice
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" /> Taken
+        </span>
       </div>
     </div>
   );

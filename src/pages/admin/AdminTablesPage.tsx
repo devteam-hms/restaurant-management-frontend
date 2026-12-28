@@ -27,15 +27,17 @@ import {
   TableBookingItem,
   TableBookingPaymentMethod,
   TableBookingPaymentStatus,
+  TableBookingSource,
   TableBookingStatus,
   TableItem,
+  TableSeatingType,
   TableShape,
 } from '@/types/table';
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { Modal } from '@/components/common/Modal';
-import { TableFloorShape } from '@/components/tables/TableFloorShape';
+import { TableChairPicker, TableFloorShape } from '@/components/tables/TableFloorShape';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { toast } from '@/utils/toast';
 import { extractErrorMessage } from '@/utils/apiError';
@@ -64,6 +66,7 @@ export const AdminTablesPage: React.FC = () => {
   const [newTableNumber, setNewTableNumber] = useState<string>('Table 1');
   const [newTableShape, setNewTableShape] = useState<TableShape>('square');
   const [newTableChairs, setNewTableChairs] = useState<number>(4);
+  const [newTableAllowShared, setNewTableAllowShared] = useState<boolean>(false);
   const [customFloorInput, setCustomFloorInput] = useState<string>('');
   const [isAddingTable, setIsAddingTable] = useState<boolean>(false);
 
@@ -73,6 +76,9 @@ export const AdminTablesPage: React.FC = () => {
   const [bookingTimeSlot, setBookingTimeSlot] = useState<string>('19:00');
   const [bookingDuration, setBookingDuration] = useState<number>(2);
   const [bookingGuests, setBookingGuests] = useState<number>(2);
+  const [bookingSeatingType, setBookingSeatingType] = useState<TableSeatingType>('EXCLUSIVE');
+  const [selectedSeats, setSelectedSeats] = useState<number[]>([]);
+  const [bookingSource, setBookingSource] = useState<TableBookingSource>('RESERVATION');
   const [bookingPaymentMethod, setBookingPaymentMethod] =
     useState<TableBookingPaymentMethod>('CASH');
   const [bookingPaymentStatus, setBookingPaymentStatus] =
@@ -187,6 +193,53 @@ export const AdminTablesPage: React.FC = () => {
     [tables, selectedTableId]
   );
 
+  useEffect(() => {
+    if (!selectedTable) {
+      setSelectedSeats([]);
+      return;
+    }
+    if (selectedTable.occupancy_status === 'PARTIAL') {
+      setBookingSeatingType('SHARED');
+      setBookingGuests((prev) =>
+        Math.max(1, Math.min(selectedTable.available_seats || selectedTable.chairs, prev))
+      );
+    } else if (!selectedTable.allow_shared_seating) {
+      setBookingSeatingType('EXCLUSIVE');
+    }
+  }, [selectedTable?.id, selectedTable?.occupancy_status, selectedTable?.allow_shared_seating]);
+
+  useEffect(() => {
+    if (!selectedTable || bookingSeatingType !== 'SHARED' || !selectedTable.allow_shared_seating) {
+      setSelectedSeats([]);
+      return;
+    }
+    const taken = new Set(selectedTable.occupied_seat_numbers || []);
+    const free = Array.from({ length: selectedTable.chairs }, (_, i) => i + 1).filter(
+      (s) => !taken.has(s)
+    );
+    const targetCount = Math.max(1, Math.min(free.length, Number(bookingGuests) || 1));
+    setSelectedSeats((prev) => {
+      const stillValid = prev.filter((s) => free.includes(s)).slice(0, targetCount);
+      if (stillValid.length === targetCount) return stillValid;
+      const missing = free.filter((s) => !stillValid.includes(s)).slice(0, targetCount - stillValid.length);
+      return [...stillValid, ...missing].sort((a, b) => a - b);
+    });
+  }, [selectedTable, bookingGuests, bookingSeatingType]);
+
+  const handleToggleAdminSeat = (seatNo: number) => {
+    if (!selectedTable) return;
+    const maxSeats = Math.max(1, Math.min(selectedTable.chairs, Number(bookingGuests) || 1));
+    setSelectedSeats((prev) => {
+      if (prev.includes(seatNo)) {
+        return prev.filter((s) => s !== seatNo);
+      }
+      if (prev.length < maxSeats) {
+        return [...prev, seatNo].sort((a, b) => a - b);
+      }
+      return [...prev.slice(1), seatNo].sort((a, b) => a - b);
+    });
+  };
+
   const selectedRestaurant = useMemo(
     () => restaurants.find((r) => r.restaurant_id === selectedRestaurantId) || null,
     [restaurants, selectedRestaurantId]
@@ -245,6 +298,7 @@ export const AdminTablesPage: React.FC = () => {
         pos_x,
         pos_y,
         rotation: 0,
+        allow_shared_seating: newTableAllowShared,
       });
       setTables((prev) => [...prev, created]);
       setSelectedTableId(created.id);
@@ -326,6 +380,7 @@ export const AdminTablesPage: React.FC = () => {
           shape: selectedTable.shape,
           chairs: selectedTable.chairs,
           table_number: selectedTable.table_number,
+          allow_shared_seating: selectedTable.allow_shared_seating,
         });
       }
       setTables(updated);
@@ -361,6 +416,15 @@ export const AdminTablesPage: React.FC = () => {
       toast.error('Booking Name Required', 'Please enter guest or booking name.');
       return;
     }
+    const isSharedMode = Boolean(selectedTable.allow_shared_seating && bookingSeatingType === 'SHARED');
+    const guestCount = Number(bookingGuests) || 2;
+    if (isSharedMode && selectedSeats.length !== guestCount) {
+      toast.error(
+        'Select Exact Chairs',
+        `Please select exactly ${guestCount} green chair(s) for ${guestCount} guest(s).`
+      );
+      return;
+    }
     setIsBookingSubmitting(true);
     try {
       await tableService.bookTable(selectedTable.id, {
@@ -369,7 +433,10 @@ export const AdminTablesPage: React.FC = () => {
         booking_date: selectedDate,
         time_slot: bookingTimeSlot,
         duration_hours: Number(bookingDuration) || 2,
-        guests: Number(bookingGuests) || 2,
+        guests: guestCount,
+        seating_type: isSharedMode ? 'SHARED' : 'EXCLUSIVE',
+        seat_numbers: isSharedMode ? selectedSeats : undefined,
+        booking_source: bookingSource,
         payment_method: bookingPaymentMethod,
         payment_status: bookingPaymentStatus,
         booking_amount: Math.max(0, Number(bookingAmount) || 0),
@@ -600,6 +667,18 @@ export const AdminTablesPage: React.FC = () => {
             <span>Add Table</span>
           </Button>
         </div>
+
+        <label className="inline-flex items-center gap-2 text-xs text-muted cursor-pointer select-none pt-1">
+          <input
+            type="checkbox"
+            checked={newTableAllowShared}
+            onChange={(e) => setNewTableAllowShared(e.target.checked)}
+            className="rounded border-border accent-primary"
+          />
+          <span>
+            Allow shared seat allocation on this table (e.g., if 2 walk-in guests take an 8-seater, remaining 6 chairs stay open for other parties)
+          </span>
+        </label>
       </form>
 
       {/* Main Split: Interactive Floor Plan Preview (Left 8 cols) + Inspector & Booking Panel (Right 4 cols) */}
@@ -646,7 +725,10 @@ export const AdminTablesPage: React.FC = () => {
             </span>
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> Booked
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> Booked / Full
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" /> Partial (Shared)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" /> Available
@@ -706,6 +788,17 @@ export const AdminTablesPage: React.FC = () => {
                     chairs={table.chairs}
                     rotation={table.rotation}
                     isBooked={table.is_booked}
+                    occupiedSeats={table.occupied_seats}
+                    occupiedSeatNumbers={table.occupied_seat_numbers}
+                    selectedSeatNumbers={
+                      selectedTableId === table.id &&
+                      table.allow_shared_seating &&
+                      bookingSeatingType === 'SHARED'
+                        ? selectedSeats
+                        : undefined
+                    }
+                    occupancyStatus={table.occupancy_status}
+                    allowSharedSeating={table.allow_shared_seating}
                     isSelected={selectedTableId === table.id}
                     bookingLabel={table.active_booking?.booking_name}
                     bookingTime={table.active_booking?.time_slot}
@@ -829,6 +922,24 @@ export const AdminTablesPage: React.FC = () => {
                     className="w-full accent-primary cursor-pointer"
                   />
                 </div>
+
+                {/* Shared Chair Mode Toggle */}
+                <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-surface-secondary border border-border text-xs cursor-pointer">
+                  <span className="text-foreground font-medium">
+                    Allow Shared Seating
+                    <span className="block text-[10px] text-muted font-normal">
+                      Lets walk-ins / shared guests use spare chairs
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedTable.allow_shared_seating)}
+                    onChange={(e) =>
+                      updateSelectedTableLocal({ allow_shared_seating: e.target.checked })
+                    }
+                    className="rounded border-border accent-primary w-4 h-4"
+                  />
+                </label>
               </div>
             ) : (
               <p className="text-xs text-muted">
@@ -844,13 +955,109 @@ export const AdminTablesPage: React.FC = () => {
           >
             <div className="flex items-center justify-between border-b border-border/70 pb-3">
               <h3 className="font-serif text-lg text-foreground">
-                {selectedTable ? `Book ${selectedTable.table_number}` : 'Table Booking'}
+                {selectedTable ? `Book / Seat ${selectedTable.table_number}` : 'Table Booking'}
               </h3>
-              {selectedTable?.is_booked && (
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                  BOOKED
+              {selectedTable && (
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                    selectedTable.occupancy_status === 'FULL' || selectedTable.is_booked
+                      ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                      : selectedTable.occupancy_status === 'PARTIAL'
+                        ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
+                        : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                  }`}
+                >
+                  {selectedTable.occupancy_status === 'PARTIAL'
+                    ? `${selectedTable.available_seats ?? 0}/${selectedTable.chairs} FREE`
+                    : selectedTable.is_booked
+                      ? 'FULL / BOOKED'
+                      : `${selectedTable.chairs} FREE`}
                 </span>
               )}
+            </div>
+
+            {/* Active Parties on Shared / Booked Table */}
+            {selectedTable &&
+              selectedTable.active_bookings &&
+              selectedTable.active_bookings.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-surface-secondary/80 border border-border space-y-1.5 text-[11px]">
+                  <div className="font-medium text-muted uppercase tracking-wider text-[10px]">
+                    Active Parties ({selectedTable.occupied_seats ?? 0}/{selectedTable.chairs} chairs)
+                  </div>
+                  {selectedTable.active_bookings.map((ab) => (
+                    <div
+                      key={ab.id}
+                      className="flex items-center justify-between gap-2 text-foreground"
+                    >
+                      <span className="truncate">
+                        {ab.booking_name} ({ab.guests} seats
+                        {ab.seat_numbers && ab.seat_numbers.length > 0
+                          ? ` ${ab.seat_numbers.map((s) => `#${s}`).join(',')}`
+                          : ''}
+                        {' • '}
+                        {ab.seating_type || 'EXCLUSIVE'})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleChangeBookingStatus(ab.id, 'COMPLETED')}
+                        className="text-emerald-500 hover:underline shrink-0"
+                      >
+                        Free
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+            {/* Source & Seating Mode */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="block text-[10px] uppercase tracking-wider text-muted font-medium">
+                  Entry Type
+                </label>
+                <div className="grid grid-cols-2 gap-1">
+                  {(['RESERVATION', 'WALK_IN'] as TableBookingSource[]).map((src) => (
+                    <button
+                      key={src}
+                      type="button"
+                      onClick={() => setBookingSource(src)}
+                      className={`py-1.5 px-1.5 rounded-lg text-[10px] font-medium border ${
+                        bookingSource === src
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-surface-secondary text-muted border-border'
+                      }`}
+                    >
+                      {src === 'WALK_IN' ? 'Walk-In' : 'Reserve'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[10px] uppercase tracking-wider text-muted font-medium">
+                  Seating Mode
+                </label>
+                <div className="grid grid-cols-2 gap-1">
+                  {(['EXCLUSIVE', 'SHARED'] as TableSeatingType[]).map((st) => {
+                    const disabled = st === 'SHARED' && !selectedTable?.allow_shared_seating;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setBookingSeatingType(st)}
+                        className={`py-1.5 px-1.5 rounded-lg text-[10px] font-medium border ${
+                          bookingSeatingType === st
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'bg-surface-secondary text-muted border-border'
+                        } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+                      >
+                        {st === 'EXCLUSIVE' ? 'Full Table' : 'Shared'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <Input
@@ -888,12 +1095,37 @@ export const AdminTablesPage: React.FC = () => {
                 label="Guests"
                 type="number"
                 min={1}
-                max={selectedTable?.chairs || 24}
+                max={
+                  selectedTable && (selectedTable.available_seats ?? 0) > 0
+                    ? selectedTable.available_seats
+                    : selectedTable?.chairs || 24
+                }
                 value={bookingGuests}
                 onChange={(e) => setBookingGuests(Number(e.target.value))}
                 required
               />
             </div>
+
+            {selectedTable &&
+              selectedTable.allow_shared_seating &&
+              bookingSeatingType === 'SHARED' &&
+              !selectedTable.is_booked && (
+                <TableChairPicker
+                  tableNumber={selectedTable.table_number}
+                  shape={selectedTable.shape}
+                  chairs={selectedTable.chairs}
+                  occupiedSeatNumbers={selectedTable.occupied_seat_numbers || []}
+                  selectedSeatNumbers={selectedSeats}
+                  requiredSeats={Math.max(
+                    1,
+                    Math.min(
+                      selectedTable.available_seats || selectedTable.chairs,
+                      Number(bookingGuests) || 1
+                    )
+                  )}
+                  onToggleSeat={handleToggleAdminSeat}
+                />
+              )}
 
             <div className="space-y-1.5">
               <label className="block text-xs uppercase tracking-wider font-medium text-muted">
@@ -1114,10 +1346,27 @@ export const AdminTablesPage: React.FC = () => {
                       <div className="text-[11px] text-muted">{bk.floor_name}</div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className="font-semibold text-foreground">{bk.booking_name}</div>
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        <span>{bk.booking_name}</span>
+                        {bk.seating_type === 'SHARED' && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                            SHARED
+                          </span>
+                        )}
+                        {bk.booking_source === 'WALK_IN' && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-primary/15 text-primary border border-primary/30">
+                            WALK-IN
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-muted flex items-center gap-2 mt-0.5">
                         <span className="inline-flex items-center gap-1">
                           <Users className="w-3 h-3 text-primary" /> {bk.guests} guests
+                          {bk.seat_numbers && bk.seat_numbers.length > 0 && (
+                            <span className="font-mono text-primary">
+                              ({bk.seat_numbers.map((s) => `#${s}`).join(', ')})
+                            </span>
+                          )}
                         </span>
                         {bk.customer_phone && <span>• {bk.customer_phone}</span>}
                       </div>
@@ -1253,6 +1502,10 @@ export const AdminTablesPage: React.FC = () => {
                 <span className="text-muted block text-[11px]">Party Size</span>
                 <span className="font-medium text-foreground">
                   {selectedReceiptBooking.guests} Guest(s)
+                  {selectedReceiptBooking.seat_numbers &&
+                  selectedReceiptBooking.seat_numbers.length > 0
+                    ? ` (Chairs: ${selectedReceiptBooking.seat_numbers.map((s) => `#${s}`).join(', ')})`
+                    : ''}
                 </span>
               </div>
               <div>
