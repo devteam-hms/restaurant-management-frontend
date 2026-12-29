@@ -236,8 +236,20 @@ export const CustomerOverviewPage: React.FC = () => {
           </div>
         )}
 
-        {/* Nearby Restaurants Discovery Section */}
-        <NearbyRestaurantsSection />
+      {/* Nearby Restaurants Discovery Section */}
+      <NearbyRestaurantsSection />
+
+      {/* Recent Activity Table */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-serif text-2xl font-normal text-foreground">Recent Dining Activity</h2>
+          <Link to="/customer/orders">
+            <Button variant="ghost" size="sm" className="gap-1.5 text-xs">
+              <span>View Full History</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Button>
+          </Link>
+        </div>
 
         {/* Recent Activity Table */}
         <div className="space-y-4">

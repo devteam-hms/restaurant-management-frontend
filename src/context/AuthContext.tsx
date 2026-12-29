@@ -55,8 +55,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const urlParams = new URLSearchParams(window.location.search);
         const incomingToken = urlParams.get('token') || urlParams.get('access_token');
         const incomingRefresh = urlParams.get('refresh_token');
-        const incomingBranch = urlParams.get('branch');
-        const welcomePoints = Number(urlParams.get('welcome_points') || 0);
 
         if (incomingToken) {
           TokenStorage.setAccessToken(incomingToken);
@@ -84,22 +82,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               roles: allRoles.length ? allRoles : ['CUSTOMER'],
             };
             TokenStorage.setUser(userObj);
-          }
-
-          if (welcomePoints > 0) {
-            toastSuccess('Loyalty Welcome Bonus', `Welcome! You have received ${welcomePoints} loyalty points.`);
-          } else if (incomingBranch) {
-            loyaltyService
-              .claimRegistrationReward({ branch_code: incomingBranch })
-              .then((rewardRes) => {
-                if (rewardRes.awarded) {
-                  toastSuccess(
-                    'Loyalty Welcome Bonus',
-                    rewardRes.message || 'Welcome! You have received 100 loyalty points.'
-                  );
-                }
-              })
-              .catch(() => {});
           }
 
           // Clean URL query parameters
