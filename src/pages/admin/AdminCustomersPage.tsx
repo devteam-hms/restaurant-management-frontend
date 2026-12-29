@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Users, Mail, UserPlus, Award, Phone, MapPin, Sparkles, Building2, Store } from 'lucide-react';
 import { customerService } from '@/services/customer.service';
-import { tenantService } from '@/services/tenant.service';
+import { rmsTenantService } from '@/services/rmsTenant.service';
 import { TokenStorage } from '@/lib/token-storage';
 import { CustomerProfile } from '@/types/customer';
 import { RestaurantItem } from '@/types/restaurant';
@@ -187,7 +187,7 @@ export const AdminCustomersPage: React.FC = () => {
     let activeTenantId = tenant?.tenant_id || user?.tenant_id || TokenStorage.getCurrentTenantId();
     if (!activeTenantId) {
       try {
-        const tRes = await tenantService.getTenants({ page: 1, limit: 1 });
+        const tRes = await rmsTenantService.getTenants({ page: 1, limit: 1 });
         if (tRes.data && tRes.data.length > 0) {
           activeTenantId = tRes.data[0].tenant_id;
           TokenStorage.setCurrentTenantId(activeTenantId);

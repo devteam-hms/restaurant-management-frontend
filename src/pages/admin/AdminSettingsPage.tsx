@@ -17,6 +17,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
 import { loyaltyService } from '@/services/loyalty.service';
 import { AdminTopbar } from '@/components/layout/AdminTopbar';
+import { OrganizationProfileSection } from '@/components/tenant/OrganizationProfileSection';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { toast } from '@/utils/toast';
@@ -130,7 +131,19 @@ export const AdminSettingsPage: React.FC = () => {
 
       <div className="px-4 sm:px-6 lg:px-8">
         <div className="space-y-6 sm:space-y-8 max-w-5xl mx-auto w-full">
-        {/* 1. TENANT ORGANIZATION PROFILE CARD */}
+        {/* 0. ENTERPRISE ORGANIZATION PROFILE (GET / PUT / PATCH / Nearby via tenantApiClient) */}
+        <OrganizationProfileSection
+          organizationId={tenant?.tenant_id || tenantId || null}
+          fallbackOrganizationName={tenant?.tenant_name || user?.tenant_name || null}
+          isSuperAdmin={Boolean(
+            user?.roles?.some((r) => r.toUpperCase() === 'SUPER_ADMIN')
+          )}
+          onOrganizationUpdated={() => {
+            refreshTenant();
+          }}
+        />
+
+        {/* 1. WORKSPACE BUSINESS DETAILS */}
         {isLoading && !tenant ? (
           /* Loading Skeleton - avoids showing any misleading default tenant name */
           <div className="rounded-2xl border border-border bg-surface p-8 shadow-luxury space-y-6 animate-pulse">
@@ -185,9 +198,9 @@ export const AdminSettingsPage: React.FC = () => {
               {/* Verified Tenant Scope Badge */}
               <div className="flex items-center gap-2 self-start sm:self-auto">
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-secondary border border-border text-xs">
-                  <span className="text-muted text-[11px]">Tenant ID:</span>
-                  <span className="font-mono text-primary font-medium">
-                    {tenant?.tenant_id || tenantId || 'Not Assigned'}
+                  <span className="text-muted text-[11px]">Workspace:</span>
+                  <span className="text-primary font-medium">
+                    {tenant?.tenant_name || user?.tenant_name || 'Organization Active'}
                   </span>
                 </div>
               </div>

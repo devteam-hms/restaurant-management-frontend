@@ -7,12 +7,10 @@ import {
   Receipt,
   User,
   LogOut,
-  Shield,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { cn } from '@/lib/utils';
-import { isTenantAdmin } from '@/lib/permissions';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { resolveAvatarUrl } from '@/services/customer.service';
 
@@ -38,8 +36,6 @@ export const CustomerSidebar: React.FC = () => {
     logout();
     navigate('/login');
   };
-
-  const showAdminLink = user && isTenantAdmin(user.roles);
 
   return (
     <aside className="w-64 bg-surface border-r border-border h-screen flex flex-col z-30 sticky top-0 shrink-0">
@@ -88,19 +84,6 @@ export const CustomerSidebar: React.FC = () => {
           </NavLink>
         ))}
       </nav>
-
-      {/* Switch to Management shortcut (if authorized) */}
-      {showAdminLink && (
-        <div className="px-4 pb-3 shrink-0">
-          <button
-            onClick={() => navigate('/admin')}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs text-primary bg-primary/10 hover:bg-primary/20 border border-primary/30 transition-colors"
-          >
-            <Shield className="w-4 h-4" />
-            <span>Switch to Admin Portal</span>
-          </button>
-        </div>
-      )}
 
       {/* Customer profile card footer */}
           <div className="p-4 border-t border-border/80 bg-surface-secondary/40 shrink-0 relative z-20">

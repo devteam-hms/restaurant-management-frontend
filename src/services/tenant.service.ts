@@ -1,174 +1,342 @@
-import { apiClient, extractErrorMessage } from './api';
-import { TenantItem, TenantUpdatePayload } from '@/types/tenant';
-import { PaginatedResponse } from '@/types/api';
-import { TokenStorage } from '@/lib/token-storage';
+import {
+  extractTenantApiErrorMessage,
+  tenantApiClient,
+  TenantRequestConfig,
+} from './tenantApiClient';
+import {
+  NearbyOrganizationsParams,
+  OrganizationAdminSummary,
+  OrganizationLocation,
+  OrganizationTenant,
+  PaginatedOrganizationsResult,
+  PatchOrganizationPayload,
+  RegisterOrganizationPayload,
+  RegisterOrganizationResult,
+  UpdateOrganizationPayload,
+} from '@/types/tenant';
 
-const DEMO_TENANT_DEFAULTS: Record<string, Partial<TenantItem>> = {
-  'tenant-rms-001': {
-    tenant_name: 'RMS Hospitality Group',
-    description:
-      'Premier luxury hospitality group orchestrating high-end fine dining and Michelin-inspired Indian regional concepts.',
-  },
-  'tenant-a': {
-    tenant_name: 'The Bengal Table Hospitality',
-    description:
-      'Artisanal heritage culinary enterprise specializing in authentic Bengali slow-cooking, Awadhi dum delicacies, and colonial banquets.',
-  },
-  'tenant-b': {
-    tenant_name: 'Royal Thali Restaurant Enterprises',
-    description:
-      'Grand multi-course traditional Indian thali house celebrating royal recipes from Gujarat, Rajasthan, and Western India.',
-  },
-};
-
-function getDemoTenantKey(tenantId: string): string {
-  return `rms_demo_tenant_${tenantId}`;
+function unwrapData<T>(raw: any): T {
+  if (raw && typeof raw === 'object' && 'data' in raw && raw.data !== undefined && raw.data !== null) {
+    return raw.data as T;
+  }
+  return raw as T;
 }
 
+function normalizeLocation(raw: any): OrganizationLocation | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const coords = Array.isArray(raw.coordinates) && raw.coordinates.length >= 2
+    ? [Number(raw.coordinates[0]), Number(raw.coordinates[1])] as [number, number]
+    : null;
+  if (!coords || Number.isNaN(coords[0]) || Number.isNaN(coords[1])) {
+    return null;
+  }
+  return {
+    label: String(raw.label || 'Main Office'),
+    type: 'Point',
+    coordinates: coords,
+    addressLine1: String(raw.addressLine1 || ''),
+    addressLine2: raw.addressLine2 ? String(raw.addressLine2) : '',
+    landmark: raw.landmark ? String(raw.landmark) : '',
+    city: String(raw.city || ''),
+    state: String(raw.state || ''),
+    postalCode: String(raw.postalCode || ''),
+    country: String(raw.country || ''),
+    formattedAddress: raw.formattedAddress ? String(raw.formattedAddress) : '',
+    placeId: raw.placeId ? String(raw.placeId) : undefined,
+  };
+}
+
+function normalizeAdminSummary(raw: any): OrganizationAdminSummary | null {
+  if (!raw || typeof raw !== 'object') return null;
+  // Security guarantee: never propagate any password property into client state
+  return {
+    id: raw.id ? String(raw.id) : raw.userId ? String(raw.userId) : undefined,
+    userId: raw.userId ? String(raw.userId) : undefined,
+    email: raw.email ? String(raw.email) : undefined,
+    firstName: raw.firstName ? String(raw.firstName) : undefined,
+    lastName: raw.lastName ? String(raw.lastName) : undefined,
+    userType: raw.userType ? String(raw.userType) : undefined,
+    role: raw.role ? String(raw.role) : undefined,
+    roles: Array.isArray(raw.roles) ? raw.roles.map(String) : undefined,
+    emailVerified: typeof raw.emailVerified === 'boolean' ? raw.emailVerified : undefined,
+    customRoleId: raw.customRoleId ?? undefined,
+    tenantId: raw.tenantId ?? undefined,
+  };
+}
+
+function normalizeOrganization(raw: any): OrganizationTenant {
+  const source = raw?.tenant && typeof raw.tenant === 'object' ? raw.tenant : raw;
+  return {
+    id: String(source?.id || source?.tenantId || ''),
+    name: String(source?.name || ''),
+    taxId: source?.taxId ?? null,
+    location: normalizeLocation(source?.location),
+    status: String(source?.status || 'ACTIVE'),
+    billingMode: String(source?.billingMode || 'SAAS'),
+    adminUser: normalizeAdminSummary(source?.adminUser || raw?.adminUser || raw?.admin),
+    deleted: typeof source?.deleted === 'boolean' ? source.deleted : false,
+    createdAt: source?.createdAt || null,
+    updatedAt: source?.updatedAt || null,
+  };
+}
+
+function sanitizeLocationPayload(loc: OrganizationLocation): OrganizationLocation {
+  const clean: OrganizationLocation = {
+    label: loc.label.trim(),
+    type: 'Point',
+    coordinates: [Number(loc.coordinates[0]), Number(loc.coordinates[1])],
+    addressLine1: loc.addressLine1.trim(),
+    city: loc.city.trim(),
+    state: loc.state.trim(),
+    postalCode: loc.postalCode.trim(),
+    country: loc.country.trim(),
+  };
+  if (loc.addressLine2?.trim()) clean.addressLine2 = loc.addressLine2.trim();
+  if (loc.landmark?.trim()) clean.landmark = loc.landmark.trim();
+  if (loc.formattedAddress?.trim()) clean.formattedAddress = loc.formattedAddress.trim();
+  if (loc.placeId?.trim()) clean.placeId = loc.placeId.trim();
+  return clean;
+}
+
+/**
+ * Isolated Enterprise Tenant & Organization Management Service (`tenantApiClient`).
+ * Uses `https://api.fastteamdev.space/tenant/api/v1` and keeps `api.ts` completely separate.
+ */
 export const tenantService = {
   /**
-   * Fetch paginated tenants belonging to the authenticated user from GET /tenants
+   * API 1: Register Organization + Initial Administrator (`POST /tenants`).
+   * Public onboarding call by default (omits Bearer token unless `withAuth` is explicitly set)
+   * and NEVER includes `deleted: true`.
    */
-  async getTenants(params?: { page?: number; limit?: number }): Promise<PaginatedResponse<TenantItem>> {
+  async registerOrganization(
+    payload: RegisterOrganizationPayload,
+    options?: { withAuth?: boolean }
+  ): Promise<RegisterOrganizationResult> {
+    const cleanBody: Record<string, unknown> = {
+      name: payload.name.trim(),
+      location: sanitizeLocationPayload(payload.location),
+      status: payload.status || 'ACTIVE',
+      billingMode: payload.billingMode || 'SAAS',
+      adminUser: {
+        email: payload.adminUser.email.trim().toLowerCase(),
+        password: payload.adminUser.password,
+        firstName: payload.adminUser.firstName.trim(),
+        lastName: payload.adminUser.lastName.trim(),
+      },
+    };
+
+    if (payload.taxId?.trim()) {
+      cleanBody.taxId = payload.taxId.trim();
+    }
+
     try {
-      const page = params?.page || 1;
-      const limit = params?.limit || 10;
-      const response = await apiClient.get<PaginatedResponse<TenantItem>>('/tenants', {
+      const config = {
+        _skipAuth: !options?.withAuth,
+      } as Partial<TenantRequestConfig>;
+
+      const response = await tenantApiClient.post('/tenants', cleanBody, config);
+      const envelope = response.data;
+      const data = unwrapData<any>(envelope);
+      const organization = normalizeOrganization(data);
+      const adminUser =
+        organization.adminUser ||
+        normalizeAdminSummary(data?.adminUser || data?.admin || data?.user) || {
+          email: payload.adminUser.email.trim().toLowerCase(),
+          firstName: payload.adminUser.firstName.trim(),
+          lastName: payload.adminUser.lastName.trim(),
+        };
+
+      const accessToken: string | null =
+        data?.accessToken || data?.access_token || data?.tokens?.accessToken || data?.tokens?.access_token || null;
+      const refreshToken: string | null =
+        data?.refreshToken || data?.refresh_token || data?.tokens?.refreshToken || data?.tokens?.refresh_token || null;
+
+      const message: string | null =
+        (typeof envelope?.message === 'string' && envelope.message) ||
+        (typeof data?.message === 'string' && data.message) ||
+        null;
+
+      const emailVerificationRequired = Boolean(
+        data?.emailVerificationRequired ||
+          adminUser?.emailVerified === false ||
+          (message && /verif/i.test(message))
+      );
+
+      const assignedRole =
+        adminUser?.role ||
+        (Array.isArray(adminUser?.roles) && adminUser.roles.length > 0
+          ? adminUser.roles.join(', ')
+          : null);
+
+      const membershipCreated =
+        typeof data?.membershipCreated === 'boolean'
+          ? data.membershipCreated
+          : typeof adminUser?.tenantId === 'string'
+            ? true
+            : null;
+
+      return {
+        organization,
+        adminUser,
+        message,
+        accessToken,
+        refreshToken,
+        emailVerificationRequired,
+        assignedRole,
+        membershipCreated,
+      };
+    } catch (err) {
+      throw new Error(extractTenantApiErrorMessage(err));
+    }
+  },
+
+  /**
+   * API 2: Get Organization Details (`GET /tenants/{id}`).
+   */
+  async getOrganizationById(id: string): Promise<OrganizationTenant> {
+    if (!id?.trim()) {
+      throw new Error('Organization ID is required.');
+    }
+    try {
+      const response = await tenantApiClient.get(`/tenants/${encodeURIComponent(id.trim())}`);
+      return normalizeOrganization(unwrapData<any>(response.data));
+    } catch (err) {
+      throw new Error(extractTenantApiErrorMessage(err));
+    }
+  },
+
+  /**
+   * API 3: Update Organization Details (`PUT /tenants/{id}`).
+   */
+  async updateOrganization(id: string, payload: UpdateOrganizationPayload): Promise<OrganizationTenant> {
+    if (!id?.trim()) {
+      throw new Error('Organization ID is required.');
+    }
+    const cleanBody: Record<string, unknown> = {
+      name: payload.name.trim(),
+    };
+    if (payload.taxId !== undefined) {
+      cleanBody.taxId = payload.taxId ? payload.taxId.trim() : null;
+    }
+    if (payload.location) {
+      cleanBody.location = sanitizeLocationPayload(payload.location);
+    }
+    if (payload.status) {
+      cleanBody.status = payload.status;
+    }
+    if (payload.billingMode) {
+      cleanBody.billingMode = payload.billingMode;
+    }
+
+    try {
+      const response = await tenantApiClient.put(`/tenants/${encodeURIComponent(id.trim())}`, cleanBody);
+      return normalizeOrganization(unwrapData<any>(response.data));
+    } catch (err) {
+      throw new Error(extractTenantApiErrorMessage(err));
+    }
+  },
+
+  /**
+   * API 4: Partially Update Organization Details (`PATCH /tenants/{id}`).
+   */
+  async patchOrganization(id: string, payload: PatchOrganizationPayload): Promise<OrganizationTenant> {
+    if (!id?.trim()) {
+      throw new Error('Organization ID is required.');
+    }
+    const cleanBody: Record<string, unknown> = {};
+    if (payload.name !== undefined) cleanBody.name = payload.name.trim();
+    if (payload.taxId !== undefined) cleanBody.taxId = payload.taxId ? payload.taxId.trim() : null;
+    if (payload.location !== undefined) cleanBody.location = payload.location;
+    if (payload.status !== undefined) cleanBody.status = payload.status;
+    if (payload.billingMode !== undefined) cleanBody.billingMode = payload.billingMode;
+
+    try {
+      const response = await tenantApiClient.patch(`/tenants/${encodeURIComponent(id.trim())}`, cleanBody);
+      return normalizeOrganization(unwrapData<any>(response.data));
+    } catch (err) {
+      throw new Error(extractTenantApiErrorMessage(err));
+    }
+  },
+
+  /**
+   * API 5: Get All Organizations (`GET /tenants?page=1&limit=10`) for authorized accounts.
+   */
+  async getAllOrganizations(page = 1, limit = 10): Promise<PaginatedOrganizationsResult> {
+    try {
+      const response = await tenantApiClient.get('/tenants', {
         params: { page, limit },
       });
-      return response.data;
-    } catch (error: any) {
-      const isNetworkErr = error?.code === 'ERR_NETWORK' || !error.response;
-      const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
-      if (isNetworkErr && enableMock) {
-        const storedId = TokenStorage.getCurrentTenantId() || 'tenant-rms-001';
-        const demo = this.getDemoTenant(storedId);
-        return {
-          data: [demo],
-          total: 1,
-          page: 1,
-          limit: 10,
-          total_pages: 1,
-        };
-      }
-      throw new Error(extractErrorMessage(error));
+      const raw = unwrapData<any>(response.data);
+      const listRaw = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.items)
+          ? raw.items
+          : Array.isArray(raw?.content)
+            ? raw.content
+            : Array.isArray(raw?.data)
+              ? raw.data
+              : [];
+      const items = listRaw.map(normalizeOrganization);
+      const total = Number(
+        raw?.total ?? raw?.totalElements ?? raw?.totalCount ?? items.length
+      );
+      const resolvedLimit = Number(raw?.limit ?? raw?.size ?? limit);
+      const totalPages = Math.max(
+        1,
+        Number(raw?.totalPages ?? Math.ceil((total || 1) / (resolvedLimit || 10)))
+      );
+
+      return {
+        items,
+        page: Number(raw?.page ?? page),
+        limit: resolvedLimit,
+        total,
+        totalPages,
+      };
+    } catch (err) {
+      throw new Error(extractTenantApiErrorMessage(err));
     }
   },
 
   /**
-   * Fetch single tenant profile by tenant ID.
-   * Since the backend router provides paginated GET /tenants, we query GET /tenants and match by tenant_id.
+   * API 6: Soft-Delete Organization (`DELETE /tenants/{id}`) — platform administrators only.
    */
-  async getTenantById(tenantId: string): Promise<TenantItem> {
-    if (!tenantId) {
-      throw new Error('Tenant ID is required to fetch tenant profile');
+  async deleteOrganization(id: string): Promise<void> {
+    if (!id?.trim()) {
+      throw new Error('Organization ID is required.');
     }
-
     try {
-      const listRes = await this.getTenants({ limit: 50 });
-      const match = listRes.data.find((t: TenantItem) => t.tenant_id === tenantId);
-      if (match) return match;
-      if (listRes.data.length > 0) return listRes.data[0];
-      throw new Error(`Tenant '${tenantId}' not found`);
-    } catch (error: any) {
-      const isNetworkErr = error?.code === 'ERR_NETWORK' || !error.response;
-      const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
-      if (isNetworkErr && enableMock) {
-        return this.getDemoTenant(tenantId);
-      }
-      throw new Error(extractErrorMessage(error));
+      await tenantApiClient.delete(`/tenants/${encodeURIComponent(id.trim())}`);
+    } catch (err) {
+      throw new Error(extractTenantApiErrorMessage(err));
     }
   },
 
   /**
-   * Update tenant organization profile via PUT /tenants/{tenant_id}
+   * API 7: Find Nearby Organizations (`GET /tenants/nearby`).
    */
-  async updateTenant(tenantId: string, payload: TenantUpdatePayload): Promise<TenantItem> {
-    if (!tenantId) {
-      throw new Error('Tenant ID is required to update tenant profile');
-    }
-
+  async findNearbyOrganizations(
+    params: NearbyOrganizationsParams
+  ): Promise<OrganizationTenant[]> {
     try {
-      const response = await apiClient.put<TenantItem>(`/tenants/${encodeURIComponent(tenantId)}`, {
-        tenant_name: payload.tenant_name,
-        description: payload.description,
+      const response = await tenantApiClient.get('/tenants/nearby', {
+        params: {
+          longitude: params.longitude,
+          latitude: params.latitude,
+          radiusInMeters: params.radiusInMeters,
+        },
       });
-      return response.data;
-    } catch (error: any) {
-      const isNetworkErr = error?.code === 'ERR_NETWORK' || !error.response;
-      const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
-      if (isNetworkErr && enableMock) {
-        const current = this.getDemoTenant(tenantId);
-        const updated: TenantItem = {
-          ...current,
-          ...payload,
-          updated_at: new Date().toISOString(),
-        };
-        this.saveDemoTenant(updated);
-        return updated;
-      }
-      throw new Error(extractErrorMessage(error));
-    }
-  },
-
-  /**
-   * Delete tenant organization via DELETE /tenants/{tenant_id}
-   */
-  async deleteTenant(tenantId: string): Promise<{ message: string }> {
-    const response = await apiClient.delete<{ message: string }>(`/tenants/${encodeURIComponent(tenantId)}`);
-    return response.data;
-  },
-
-  /**
-   * Demo tenant retrieval fallback
-   */
-  getDemoTenant(tenantId: string): TenantItem {
-    const defaults = DEMO_TENANT_DEFAULTS[tenantId] || {
-      tenant_name: 'RMS Dining Enterprise',
-      description: 'Enterprise multi-branch restaurant hospitality group.',
-    };
-
-    if (typeof window !== 'undefined') {
-      try {
-        const key = getDemoTenantKey(tenantId);
-        const raw = localStorage.getItem(key);
-        if (raw) return JSON.parse(raw);
-      } catch (e) {
-        console.warn('Could not read demo tenant from localStorage', e);
-      }
-    }
-
-    return {
-      tenant_id: tenantId,
-      tenant_name: defaults.tenant_name || 'RMS Dining Enterprise',
-      description: defaults.description || 'Enterprise multi-branch restaurant hospitality group.',
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-  },
-
-  saveDemoTenant(tenant: TenantItem): void {
-    if (typeof window === 'undefined') return;
-    try {
-      const key = getDemoTenantKey(tenant.tenant_id);
-      localStorage.setItem(key, JSON.stringify(tenant));
-    } catch (e) {
-      console.warn('Could not save demo tenant to localStorage', e);
-    }
-  },
-
-  clearAllTenantData(): void {
-    if (typeof window === 'undefined') return;
-    try {
-      Object.keys(localStorage).forEach((k) => {
-        if (k.startsWith('rms_demo_tenant_')) {
-          localStorage.removeItem(k);
-        }
-      });
-      TokenStorage.setCurrentTenantId(null);
-      TokenStorage.setCurrentRestaurantId(null);
-    } catch (e) {
-      console.warn('Could not clear tenant localStorage data', e);
+      const raw = unwrapData<any>(response.data);
+      const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.items)
+          ? raw.items
+          : Array.isArray(raw?.data)
+            ? raw.data
+            : [];
+      return list.map(normalizeOrganization);
+    } catch (err) {
+      throw new Error(extractTenantApiErrorMessage(err));
     }
   },
 };

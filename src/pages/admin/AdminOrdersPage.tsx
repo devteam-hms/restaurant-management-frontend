@@ -23,6 +23,8 @@ import {
 import { branchService } from '@/services/branch.service';
 import { restaurantService } from '@/services/restaurant.service';
 import { menuService } from '@/services/menu.service';
+import { billService } from '@/services/bill.service';
+import { BillItem } from '@/types/bill';
 import {
   OrderItemResponseModel,
   OrderStatus,
@@ -76,6 +78,8 @@ export const AdminOrdersPage: React.FC = () => {
 
   // Modals for existing orders
   const [selectedOrder, setSelectedOrder] = useState<OrderItemResponseModel | null>(null);
+  const [selectedOrderBill, setSelectedOrderBill] = useState<BillItem | null>(null);
+  const [loadingOrderBill, setLoadingOrderBill] = useState<boolean>(false);
   const [statusUpdateOrder, setStatusUpdateOrder] = useState<OrderItemResponseModel | null>(null);
   const [newStatus, setNewStatus] = useState<OrderStatus>('CONFIRMED');
   const [newPaymentStatus, setNewPaymentStatus] = useState<PaymentStatus>('PAID');
@@ -199,6 +203,33 @@ export const AdminOrdersPage: React.FC = () => {
     }, 8000);
     return () => clearInterval(interval);
   }, [selectedBranchId]);
+
+  useEffect(() => {
+    if (!selectedOrder) {
+      setSelectedOrderBill(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingOrderBill(true);
+    billService
+      .getBillByOrderId(selectedOrder.id)
+      .then((bill) => {
+        if (!cancelled && bill && bill.bill_status !== 'CANCELLED') {
+          setSelectedOrderBill(bill);
+        } else if (!cancelled) {
+          setSelectedOrderBill(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedOrderBill(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOrderBill(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedOrder?.id]);
 
   // 4. Create Order Modal: Load branches when createRestaurantId changes
   useEffect(() => {
@@ -1162,15 +1193,38 @@ export const AdminOrdersPage: React.FC = () => {
             <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-2 text-xs">
               <div className="flex justify-between text-muted">
                 <span>Subtotal</span>
-                <span className="font-mono text-foreground">{formatCurrency(selectedOrder.subtotal || selectedOrder.total_amount)}</span>
+                <span className="font-mono text-foreground">
+                  {formatCurrency(selectedOrderBill?.subtotal ?? selectedOrder.subtotal ?? selectedOrder.total_amount)}
+                </span>
               </div>
+              {selectedOrderBill && selectedOrderBill.discount_amount > 0 && (
+                <div className="flex justify-between text-success">
+                  <span>Discount Applied</span>
+                  <span className="font-mono font-medium">
+                    -{formatCurrency(selectedOrderBill.discount_amount)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-muted">
-                <span>Hospitality VAT</span>
-                <span className="font-mono text-foreground">{formatCurrency(selectedOrder.tax_amount || 0)}</span>
+                <span>
+                  GST / Statutory Tax
+                  {selectedOrderBill ? ` @ ${selectedOrderBill.tax_percentage}%` : ''}
+                </span>
+                <span className="font-mono text-foreground">
+                  {loadingOrderBill
+                    ? 'Loading...'
+                    : selectedOrderBill
+                    ? formatCurrency(selectedOrderBill.tax_amount)
+                    : 'Calculated at Billing'}
+                </span>
               </div>
               <div className="pt-2 border-t border-border flex justify-between font-bold text-base">
-                <span className="text-foreground">Total</span>
-                <span className="font-mono text-primary">{formatCurrency(selectedOrder.total_amount)}</span>
+                <span className="text-foreground">
+                  {selectedOrderBill ? `Total (${selectedOrderBill.bill_number})` : 'Order Subtotal (Pre-Tax)'}
+                </span>
+                <span className="font-mono text-primary">
+                  {formatCurrency(selectedOrderBill?.final_amount ?? selectedOrder.total_amount)}
+                </span>
               </div>
             </div>
 
