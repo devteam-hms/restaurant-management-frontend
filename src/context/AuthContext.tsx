@@ -99,7 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   );
                 }
               })
-              .catch(() => {});
+              .catch(() => { });
           }
 
           // Clean URL query parameters
@@ -124,7 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         TokenStorage.setUser(sanitized);
         // Sync fresh profile & tenant identity from backend
         authService.getCurrentUserFromServer().then((fresh) => {
-          if (fresh) {
+          if (fresh && TokenStorage.getAccessToken()) {
             const freshSanitized = {
               ...fresh,
               roles: normalizeRoles(fresh.roles, storedRoleType || undefined),
@@ -137,11 +137,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // If customer session, sync real customer full name from backend profile
         if (storedRoleType === 'customer' || isCustomerAuthorized(sanitized.roles)) {
           customerService.getProfile().then((prof) => {
-            if (prof && prof.name && prof.name !== prof.email) {
+            if (prof && prof.name && prof.name !== prof.email && TokenStorage.getAccessToken()) {
               setUser((prev) => (prev ? { ...prev, name: prof.name, avatar: prof.avatar || prev.avatar } : prev));
               TokenStorage.setUser({ ...sanitized, name: prof.name, avatar: prof.avatar || sanitized.avatar });
             }
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
       if (storedRoleType) {
@@ -167,16 +167,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         authUser.roles = normalizeRoles(authUser.roles, roleType);
 
-        // Validate permissions for the requested portal
-        if (roleType === 'admin') {
-          if (!isTenantAdmin(authUser.roles)) {
-            // Add owner role as fallback for authenticated business users
-            authUser.roles = ['OWNER', 'TENANT_ADMIN', ...authUser.roles];
-          }
-        } else if (roleType === 'customer') {
-          if (!isCustomerAuthorized(authUser.roles)) {
-            authUser.roles = ['CUSTOMER', ...authUser.roles];
-          }
+        // Strictly validate permissions for the requested portal (fail-closed)
+        if (roleType === 'admin' && !isTenantAdmin(authUser.roles)) {
+          TokenStorage.clearAll();
+          throw new Error(
+            'Access Denied: Your account does not have Staff, Manager, or Owner permissions for the Admin Portal.'
+          );
+        }
+        if (roleType === 'customer' && !isCustomerAuthorized(authUser.roles)) {
+          TokenStorage.clearAll();
+          throw new Error(
+            'Access Denied: Please sign in with a Customer account to access the Dining Portal.'
+          );
         }
 
         TokenStorage.setUser(authUser);
@@ -190,7 +192,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setUser((prev) => (prev ? { ...prev, name: prof.name, avatar: prof.avatar || prev.avatar } : prev));
               TokenStorage.setUser({ ...authUser, name: prof.name, avatar: prof.avatar || authUser.avatar });
             }
-          }).catch(() => {});
+          }).catch(() => { });
         }
 
         toastSuccess('Welcome to RMS', `Signed in as ${authUser.name || authUser.email}`);
@@ -210,6 +212,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSelectedRoleTypeState(null);
     toastSuccess('Signed Out', 'You have been safely disconnected.');
   }, [toastSuccess]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleSessionCleared = () => {
+      setUser(null);
+      setSelectedRoleTypeState(null);
+      toastError('Session Expired', 'Your session has expired. Please sign in again.');
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'rms_access_token' && !e.newValue) {
+        setUser(null);
+        setSelectedRoleTypeState(null);
+      }
+    };
+
+    window.addEventListener('rms:auth-expired', handleSessionCleared);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('rms:auth-expired', handleSessionCleared);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [toastError]);
 
   const updateCurrentUserProfile = useCallback((partial: Partial<AuthUser>) => {
     setUser((prev) => {

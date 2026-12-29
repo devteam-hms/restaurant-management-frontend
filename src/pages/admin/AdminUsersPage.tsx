@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Users,
   UserPlus,
@@ -32,6 +33,7 @@ import { Input } from '@/components/common/Input';
 import { Badge } from '@/components/common/Badge';
 import { CustomSelect } from '@/components/common/CustomSelect';
 import { userService } from '@/services/user.service';
+import { roleService } from '@/services/role.service';
 import { tenantService } from '@/services/tenant.service';
 import { apiClient } from '@/services/api';
 import { TokenStorage } from '@/lib/token-storage';
@@ -39,10 +41,12 @@ import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
 import { formatDate } from '@/lib/utils';
+import { buildPermissionLookup, getPermissionDisplayText } from '@/lib/rolePermissions';
 import { useAppDispatch } from '@/store/hooks';
 import { fetchBranches } from '@/store/slices/branchSlice';
 import { fetchRestaurants } from '@/store/slices/restaurantSlice';
 import { ManagedUserItem, UserSummaryStats } from '@/types/user';
+import { FeatureGroup, Role } from '@/types/role';
 import { RestaurantItem } from '@/types/restaurant';
 import { BranchItem } from '@/types/branch';
 
@@ -97,6 +101,10 @@ export const AdminUsersPage: React.FC = () => {
   // Restaurants & Branches for Invite Modal
   const [restaurants, setRestaurants] = useState<RestaurantItem[]>([]);
   const [branches, setBranches] = useState<BranchItem[]>([]);
+
+  // Dynamically fetched custom roles and features for tenant role filters and details
+  const [customRoles, setCustomRoles] = useState<Role[]>([]);
+  const [roleFeatures, setRoleFeatures] = useState<FeatureGroup[]>([]);
 
   // Resolve target tenant ID
   const getActiveTenantId = useCallback(async (): Promise<string> => {
@@ -209,8 +217,50 @@ export const AdminUsersPage: React.FC = () => {
 
   useEffect(() => {
     loadData();
-    loadLocations();
   }, [tenant?.tenant_id, page, selectedRole, selectedInvitationStatus, selectedAccountStatus]);
+
+  useEffect(() => {
+    loadLocations();
+  }, [tenant?.tenant_id]);
+
+  useEffect(() => {
+    let isMounted = true;
+    Promise.all([
+      roleService.getAllTenantRoles().catch(() => []),
+      roleService.getAllFeatures().catch(() => []),
+    ]).then(([fetchedRoles, fetchedFeatures]) => {
+      if (!isMounted) return;
+      setCustomRoles(fetchedRoles);
+      setRoleFeatures(fetchedFeatures);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [tenant?.tenant_id]);
+
+  const permissionLookup = useMemo(() => {
+    const roleMeta = customRoles.flatMap((r) => r.permissionDetails || []);
+    return buildPermissionLookup(roleFeatures, roleMeta);
+  }, [roleFeatures, customRoles]);
+
+  const roleFilterOptions = useMemo(() => {
+    const base = [
+      { value: '', label: 'All Roles' },
+      { value: 'MANAGER', label: 'Manager' },
+      { value: 'STAFF', label: 'Staff' },
+      { value: 'CUSTOMER', label: 'Customer' },
+      { value: 'OWNER', label: 'Owner' },
+    ];
+    const seen = new Set(base.map((o) => o.value.toUpperCase()));
+    customRoles.forEach((role) => {
+      const name = role.name.trim();
+      if (name && !seen.has(name.toUpperCase())) {
+        seen.add(name.toUpperCase());
+        base.push({ value: name, label: name });
+      }
+    });
+    return base;
+  }, [customRoles]);
 
   // Handle Search on enter or debounced
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -506,13 +556,7 @@ export const AdminUsersPage: React.FC = () => {
                 placeholder="All Roles"
                 className="min-w-[140px]"
                 menuClassName="min-w-[190px]"
-                options={[
-                  { value: '', label: 'All Roles' },
-                  { value: 'MANAGER', label: 'Manager' },
-                  { value: 'STAFF', label: 'Staff' },
-                  { value: 'CUSTOMER', label: 'Customer' },
-                  { value: 'OWNER', label: 'Owner' },
-                ]}
+                options={roleFilterOptions}
               />
 
               {/* Invitation Status filter */}
@@ -569,18 +613,18 @@ export const AdminUsersPage: React.FC = () => {
 
         {/* User Management Table */}
         <div className="rounded-2xl border border-border bg-surface overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="w-full overflow-x-auto lg:overflow-x-hidden">
+            <table className="w-full table-auto text-left text-xs">
               <thead>
-                <tr className="border-b border-border/80 bg-surface-secondary/70 text-[11px] uppercase tracking-wider text-muted">
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">User Name</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Email Address</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Assigned Role</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Invitation Status</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Account Status</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Invited On</th>
-                  <th className="px-4 py-3.5 font-medium whitespace-nowrap">Accepted On</th>
-                  <th className="px-4 py-3.5 font-medium text-right whitespace-nowrap">Actions</th>
+                <tr className="border-b border-border/80 bg-surface-secondary/70 text-[10.5px] uppercase tracking-wider text-muted">
+                  <th className="px-3 py-3 font-medium">User Name</th>
+                  <th className="px-3 py-3 font-medium">Email Address</th>
+                  <th className="px-2.5 py-3 font-medium">Role</th>
+                  <th className="px-2.5 py-3 font-medium">Invitation</th>
+                  <th className="px-2.5 py-3 font-medium">Status</th>
+                  <th className="px-2.5 py-3 font-medium hidden md:table-cell">Invited On</th>
+                  <th className="px-2.5 py-3 font-medium hidden xl:table-cell">Accepted On</th>
+                  <th className="px-3 py-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">
@@ -618,17 +662,19 @@ export const AdminUsersPage: React.FC = () => {
                     return (
                       <tr key={item.user_id || item.email} className="hover:bg-surface-secondary/40 transition-colors">
                         {/* User Name */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-medium text-xs shrink-0">
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-medium text-xs shrink-0">
                               {item.name ? item.name.charAt(0).toUpperCase() : 'U'}
                             </div>
-                            <div>
-                              <span className="font-medium text-foreground text-xs block">{item.name}</span>
+                            <div className="min-w-0">
+                              <span className="font-medium text-foreground text-xs block truncate max-w-[140px]" title={item.name}>
+                                {item.name}
+                              </span>
                               {item.branch_name && (
-                                <span className="text-[10px] text-muted flex items-center gap-1">
-                                  <Store className="w-2.5 h-2.5" />
-                                  {item.branch_name}
+                                <span className="text-[10px] text-muted flex items-center gap-1 truncate max-w-[140px]" title={item.branch_name}>
+                                  <Store className="w-2.5 h-2.5 shrink-0" />
+                                  <span className="truncate">{item.branch_name}</span>
                                 </span>
                               )}
                             </div>
@@ -636,15 +682,17 @@ export const AdminUsersPage: React.FC = () => {
                         </td>
 
                         {/* Email Address */}
-                        <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-foreground/80">
-                          {item.email}
+                        <td className="px-3 py-3 font-mono text-[11.5px] text-foreground/80">
+                          <span className="block truncate max-w-[175px] xl:max-w-[210px]" title={item.email}>
+                            {item.email}
+                          </span>
                         </td>
 
                         {/* Assigned Role */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">{renderRoleBadge(item.role)}</td>
+                        <td className="px-2.5 py-3 whitespace-nowrap">{renderRoleBadge(item.role)}</td>
 
                         {/* Invitation Status */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">
+                        <td className="px-2.5 py-3 whitespace-nowrap">
                           {renderInvitationStatusBadge(item.invitation_status)}
                           {item.resend_count > 0 && (
                             <span className="text-[10px] text-muted block mt-0.5">
@@ -654,36 +702,37 @@ export const AdminUsersPage: React.FC = () => {
                         </td>
 
                         {/* Account Status */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">
+                        <td className="px-2.5 py-3 whitespace-nowrap">
                           {renderAccountStatusBadge(item.account_status)}
                         </td>
 
                         {/* Invited On */}
-                        <td className="px-4 py-3.5 whitespace-nowrap text-muted text-[11px]">
+                        <td className="px-2.5 py-3 text-muted text-[11px] leading-tight hidden md:table-cell">
                           {item.invited_on ? formatDate(item.invited_on) : '—'}
                         </td>
 
                         {/* Accepted On */}
-                        <td className="px-4 py-3.5 whitespace-nowrap text-muted text-[11px]">
+                        <td className="px-2.5 py-3 text-muted text-[11px] leading-tight hidden xl:table-cell">
                           {item.accepted_on ? formatDate(item.accepted_on) : '—'}
                         </td>
 
                         {/* Actions */}
-                        <td className="px-4 py-3.5 whitespace-nowrap text-right">
-                          <div className="inline-flex items-center gap-1.5 justify-end">
+                        <td className="px-3 py-3 whitespace-nowrap text-right">
+                          <div className="inline-flex items-center gap-1 justify-end">
                             {/* View Details */}
                             <Button
                               variant="ghost"
                               size="sm"
                               className="h-7 px-2 text-xs text-muted hover:text-foreground"
                               title="View User Details & Activity"
+                              aria-label="View User Details"
                               onClick={() => {
                                 setSelectedUser(item);
                                 setDetailsModalOpen(true);
                               }}
                             >
                               <Eye className="w-3.5 h-3.5" />
-                              <span className="ml-1 hidden sm:inline">Details</span>
+                              <span className="ml-1 hidden 2xl:inline">Details</span>
                             </Button>
 
                             {/* Resend Invitation */}
@@ -693,11 +742,12 @@ export const AdminUsersPage: React.FC = () => {
                                 size="sm"
                                 className="h-7 px-2 text-xs text-primary border-primary/30 hover:bg-primary/10"
                                 title="Resend Invitation Email"
+                                aria-label="Resend Invitation"
                                 disabled={resendingId === item.invitation_id}
                                 onClick={() => handleResendInvitation(item.invitation_id!, item.email)}
                               >
                                 <Send className={`w-3 h-3 ${resendingId === item.invitation_id ? 'animate-spin' : ''}`} />
-                                <span className="ml-1 hidden sm:inline">Resend</span>
+                                <span className="ml-1 hidden 2xl:inline">Resend</span>
                               </Button>
                             )}
 
@@ -711,11 +761,12 @@ export const AdminUsersPage: React.FC = () => {
                                   : 'text-success/80 hover:text-success'
                                   }`}
                                 title={item.account_status === 'ACTIVE' ? 'Deactivate Account' : 'Activate Account'}
+                                aria-label={item.account_status === 'ACTIVE' ? 'Deactivate Account' : 'Activate Account'}
                                 disabled={togglingUserId === item.user_id}
                                 onClick={() => handleToggleUserStatus(item)}
                               >
                                 <UserX className="w-3.5 h-3.5" />
-                                <span className="ml-1 hidden sm:inline">
+                                <span className="ml-1 hidden 2xl:inline">
                                   {item.account_status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                                 </span>
                               </Button>
@@ -855,6 +906,33 @@ export const AdminUsersPage: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Matched Custom Role Permissions if any */}
+            {(() => {
+              const matchedRole = customRoles.find(
+                (r) => r.name.trim().toLowerCase() === (selectedUser.role || '').trim().toLowerCase()
+              );
+              if (!matchedRole) return null;
+              return (
+                <div className="p-3.5 rounded-xl border border-border bg-surface space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] uppercase tracking-wider text-muted font-medium">
+                      Custom Role Permissions ({matchedRole.permissions.length})
+                    </span>
+                    <Link to="/admin/roles" className="text-[11px] text-primary hover:underline">
+                      Manage Roles
+                    </Link>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {matchedRole.permissions.map((perm) => (
+                      <Badge key={perm} variant="gold" size="sm">
+                        {getPermissionDisplayText(perm, permissionLookup)}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Delivery Error Notice if failed */}
             {selectedUser.delivery_error && (
@@ -1006,6 +1084,38 @@ export const AdminUsersPage: React.FC = () => {
               {inviteRole === 'STAFF' && 'Order placement, billing fulfillment, and kitchen status updates.'}
               {inviteRole === 'CUSTOMER' && 'Guest dining portal, digital ordering, and bill reviews.'}
             </p>
+            {customRoles.length > 0 && (
+              <div className="p-2.5 rounded-xl bg-surface-secondary/60 border border-border space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="uppercase tracking-wider text-muted font-medium">
+                    Tenant Custom Roles ({customRoles.length})
+                  </span>
+                  <Link
+                    to="/admin/roles"
+                    onClick={() => setInviteModalOpen(false)}
+                    className="text-primary hover:underline font-medium"
+                  >
+                    Manage in Roles
+                  </Link>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {customRoles.slice(0, 6).map((cr) => (
+                    <span
+                      key={cr.id}
+                      className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] bg-surface border border-border text-foreground/85"
+                    >
+                      {cr.name}
+                    </span>
+                  ))}
+                  {customRoles.length > 6 && (
+                    <span className="text-[10px] text-muted px-1">+{customRoles.length - 6} more</span>
+                  )}
+                </div>
+                <p className="text-[10px] text-muted">
+                  Invitations currently assign Keycloak-mapped roles (Manager, Staff, Customer).
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Optional Restaurant Selection */}

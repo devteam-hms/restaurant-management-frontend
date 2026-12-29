@@ -91,4 +91,9 @@ export const TokenStorage = {
     localStorage.removeItem(CURRENT_TENANT_ID_KEY);
     localStorage.removeItem(CURRENT_RESTAURANT_ID_KEY);
   },
+
+  notifyAuthExpired(): void {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('rms:auth-expired'));
+  },
 };

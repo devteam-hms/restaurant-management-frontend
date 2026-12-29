@@ -4,7 +4,8 @@ export interface TaxConfigItem {
   tax_percentage: number;
   description?: string;
   is_active: boolean;
-  tenant_id?: string;
+  tenant_id?: string | null;
+  branch_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -14,6 +15,9 @@ export interface CreateTaxConfigPayload {
   tax_percentage: number;
   description?: string;
   is_active?: boolean;
+  tenant_id?: string | null;
+  branch_id?: string | null;
+  replace_existing?: boolean;
 }
 
 export interface UpdateTaxConfigPayload {

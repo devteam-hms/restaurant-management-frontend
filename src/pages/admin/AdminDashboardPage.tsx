@@ -54,12 +54,10 @@ export const AdminDashboardPage: React.FC = () => {
     reduxBranches?.length || 0
   );
   const [statusDistribution, setStatusDistribution] = useState<{
-    preparing: { count: number; pct: number };
     completed: { count: number; pct: number };
     placed: { count: number; pct: number };
     cancelled: { count: number; pct: number };
   }>({
-    preparing: { count: 0, pct: 0 },
     completed: { count: 0, pct: 0 },
     placed: { count: 0, pct: 0 },
     cancelled: { count: 0, pct: 0 },
@@ -139,22 +137,13 @@ export const AdminDashboardPage: React.FC = () => {
       }, 0);
       setTaxCollected(totalTax);
 
-      // 5. Dynamic Real-Time Status Distribution from active kitchen orders
+      // 5. Dynamic Real-Time Status Distribution (PLACED -> COMPLETED)
       const totalO = allOrders.length;
-      const prepCount = allOrders.filter(
-        (o) => o.order_status === 'PREPARING' || o.order_status === 'READY'
-      ).length;
       const compCount = allOrders.filter((o) => o.order_status === 'COMPLETED').length;
-      const placedCount = allOrders.filter(
-        (o) => o.order_status === 'PLACED' || o.order_status === 'CONFIRMED'
-      ).length;
+      const placedCount = allOrders.filter((o) => o.order_status === 'PLACED').length;
       const cancelCount = allOrders.filter((o) => o.order_status === 'CANCELLED').length;
 
       setStatusDistribution({
-        preparing: {
-          count: prepCount,
-          pct: totalO > 0 ? Math.round((prepCount / totalO) * 100) : 0,
-        },
         completed: {
           count: compCount,
           pct: totalO > 0 ? Math.round((compCount / totalO) * 100) : 0,
@@ -420,47 +409,11 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
 
             <div className="flex-1 flex flex-col justify-around py-2 min-h-[220px] text-xs">
-              {/* Preparing / Ready */}
+              {/* Placed */}
               <div className="space-y-2">
                 <div className="flex justify-between items-center text-muted">
                   <span className="flex items-center gap-2 text-foreground/90 font-medium">
-                    <span className="w-2.5 h-2.5 rounded-full bg-primary" /> Preparing in Kitchen
-                  </span>
-                  <span className="font-mono font-semibold text-foreground">
-                    {statusDistribution.preparing.count} ({statusDistribution.preparing.pct}%)
-                  </span>
-                </div>
-                <div className="w-full h-2.5 rounded-full bg-surface-secondary overflow-hidden">
-                  <div
-                    style={{ width: `${statusDistribution.preparing.pct}%` }}
-                    className="h-full bg-primary rounded-full transition-all duration-500"
-                  />
-                </div>
-              </div>
-
-              {/* Completed */}
-              <div className="space-y-2">
-                <div className="flex justify-between items-center text-muted">
-                  <span className="flex items-center gap-2 text-foreground/90 font-medium">
-                    <span className="w-2.5 h-2.5 rounded-full bg-primary" /> Completed & Billed
-                  </span>
-                  <span className="font-mono font-semibold text-foreground">
-                    {statusDistribution.completed.count} ({statusDistribution.completed.pct}%)
-                  </span>
-                </div>
-                <div className="w-full h-2.5 rounded-full bg-surface-secondary overflow-hidden">
-                  <div
-                    style={{ width: `${statusDistribution.completed.pct}%` }}
-                    className="h-full bg-primary rounded-full transition-all duration-500"
-                  />
-                </div>
-              </div>
-
-              {/* Placed / Confirmed */}
-              <div className="space-y-2">
-                <div className="flex justify-between items-center text-muted">
-                  <span className="flex items-center gap-2 text-foreground/90 font-medium">
-                    <span className="w-2.5 h-2.5 rounded-full bg-warning" /> New Placed Orders
+                    <span className="w-2.5 h-2.5 rounded-full bg-warning" /> Placed Orders
                   </span>
                   <span className="font-mono font-semibold text-foreground">
                     {statusDistribution.placed.count} ({statusDistribution.placed.pct}%)
@@ -470,6 +423,24 @@ export const AdminDashboardPage: React.FC = () => {
                   <div
                     style={{ width: `${statusDistribution.placed.pct}%` }}
                     className="h-full bg-warning rounded-full transition-all duration-500"
+                  />
+                </div>
+              </div>
+
+              {/* Completed */}
+              <div className="space-y-2">
+                <div className="flex justify-between items-center text-muted">
+                  <span className="flex items-center gap-2 text-foreground/90 font-medium">
+                    <span className="w-2.5 h-2.5 rounded-full bg-primary" /> Completed Orders
+                  </span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {statusDistribution.completed.count} ({statusDistribution.completed.pct}%)
+                  </span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-surface-secondary overflow-hidden">
+                  <div
+                    style={{ width: `${statusDistribution.completed.pct}%` }}
+                    className="h-full bg-primary rounded-full transition-all duration-500"
                   />
                 </div>
               </div>

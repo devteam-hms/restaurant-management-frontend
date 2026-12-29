@@ -324,11 +324,10 @@ export const CustomerRegisterPage: React.FC = () => {
 
           {verifiedInvite && (
             <div
-              className={`p-4 rounded-xl border text-xs space-y-2 ${
-                inviteUnavailable
-                  ? 'bg-warning/10 border-warning/30'
-                  : 'bg-success/10 border-success/30'
-              }`}
+              className={`p-4 rounded-xl border text-xs space-y-2 ${inviteUnavailable
+                ? 'bg-warning/10 border-warning/30'
+                : 'bg-success/10 border-success/30'
+                }`}
             >
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-foreground flex items-center gap-1.5">
@@ -340,8 +339,8 @@ export const CustomerRegisterPage: React.FC = () => {
                   {verifiedInvite.status === 'ACCEPTED'
                     ? 'Invitation Already Accepted'
                     : verifiedInvite.is_expired || verifiedInvite.status === 'EXPIRED'
-                    ? 'Invitation Expired'
-                    : 'Verified Invitation'}
+                      ? 'Invitation Expired'
+                      : 'Verified Invitation'}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px] uppercase">
                   {verifiedInvite.role}
@@ -559,8 +558,8 @@ export const CustomerRegisterPage: React.FC = () => {
               {isSubmitting
                 ? 'Activating Account...'
                 : verifiedInvite
-                ? 'Set Password & Activate Account'
-                : 'Continue with Invitation'}
+                  ? 'Set Password & Activate Account'
+                  : 'Continue with Invitation'}
             </Button>
           </form>
 

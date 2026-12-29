@@ -10,15 +10,17 @@ import { NearbyRestaurantsResponse, SearchNearbyParams } from '@/types/restauran
 
 export const locationService = {
   async getConfig(): Promise<LocationPublicConfig> {
-    try {
-      const response = await apiClient.get<{
-        success: boolean;
-        config: LocationPublicConfig;
-      }>('/locations/config');
-      return response.data.config;
-    } catch (err: any) {
-      throw new Error(extractErrorMessage(err));
-    }
+    return {
+      active_provider: 'nominatim',
+      search_min_length: 3,
+      search_debounce_ms: 400,
+      default_search_radius_km: 3,
+      max_search_radius_km: 10,
+      supported_radii_km: [2, 3, 5, 10],
+      carto_tiles_url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      default_center: [22.5726, 88.3639],
+      max_zoom: 19,
+    };
   },
 
   async geocode(
@@ -37,20 +39,50 @@ export const locationService = {
     try {
       const response = await apiClient.get<{
         success: boolean;
-        provider: string;
         total: number;
-        results: LocationSuggestion[];
-      }>('/locations/geocode', {
+        results: Array<{
+          display_name: string;
+          latitude: number;
+          longitude: number;
+          street_address?: string | null;
+          locality?: string | null;
+          city?: string | null;
+          state?: string | null;
+          pincode?: string | null;
+          country?: string | null;
+        }>;
+      }>('/restaurants/geocode-search', {
         params: {
           query: trimmed,
           limit: options?.limit ?? 6,
-          autocomplete: options?.autocomplete ?? false,
         },
         signal: options?.signal,
       });
+
+      const mapped: LocationSuggestion[] = (response.data.results || []).map((item) => {
+        const displayName = item.display_name || '';
+        return {
+          display_name: displayName,
+          formatted_address: displayName,
+          latitude: Number(item.latitude),
+          longitude: Number(item.longitude),
+          provider: 'nominatim',
+          provider_matched: true,
+          address: {
+            street: item.street_address || '',
+            locality: item.locality || '',
+            city: item.city || '',
+            state: item.state || '',
+            pincode: item.pincode || '',
+            country: item.country || 'India',
+            formatted_address: displayName,
+          },
+        };
+      });
+
       return {
-        provider: response.data.provider,
-        results: response.data.results || [],
+        provider: 'nominatim',
+        results: mapped,
       };
     } catch (err: any) {
       if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
@@ -66,14 +98,36 @@ export const locationService = {
     signal?: AbortSignal
   ): Promise<ReverseGeocodeData> {
     try {
-      const response = await apiClient.get<ReverseGeocodeData>(
-        '/locations/reverse-geocode',
-        {
-          params: { latitude, longitude },
-          signal,
-        }
-      );
-      return response.data;
+      const response = await apiClient.get<{
+        success: boolean;
+        locality: string;
+        latitude: number;
+        longitude: number;
+      }>('/restaurants/reverse-geocode', {
+        params: { latitude, longitude },
+        signal,
+      });
+
+      const rawLocality = response.data.locality || `Coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+      const parts = rawLocality.split(',').map((p) => p.trim()).filter(Boolean);
+      return {
+        success: Boolean(response.data.success ?? true),
+        provider: 'nominatim',
+        latitude: response.data.latitude ?? latitude,
+        longitude: response.data.longitude ?? longitude,
+        formatted_address: rawLocality,
+        locality: parts[0] || rawLocality,
+        provider_matched: true,
+        address: {
+          street: '',
+          locality: parts[0] || rawLocality,
+          city: parts.length > 2 ? parts[1] : '',
+          state: parts[parts.length - 1] || '',
+          pincode: '',
+          country: 'India',
+          formatted_address: rawLocality,
+        },
+      };
     } catch (err: any) {
       if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
         throw err;

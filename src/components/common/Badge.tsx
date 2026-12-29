@@ -47,17 +47,11 @@ export const OrderStatusBadge: React.FC<{ status: OrderStatus | string }> = ({ s
   const upper = (status || '').toUpperCase();
   switch (upper) {
     case 'PLACED':
-      return <Badge variant="warning">Placed</Badge>;
-    case 'CONFIRMED':
-      return <Badge variant="gold">Confirmed</Badge>;
-    case 'PREPARING':
-      return <Badge variant="gold">Preparing</Badge>;
-    case 'READY':
-      return <Badge variant="success">Ready for Service</Badge>;
+      return <Badge variant="warning">PLACED</Badge>;
     case 'COMPLETED':
-      return <Badge variant="success">Completed</Badge>;
+      return <Badge variant="success">COMPLETED</Badge>;
     case 'CANCELLED':
-      return <Badge variant="danger">Cancelled</Badge>;
+      return <Badge variant="danger">CANCELLED</Badge>;
     default:
       return <Badge variant="default">{status}</Badge>;
   }
