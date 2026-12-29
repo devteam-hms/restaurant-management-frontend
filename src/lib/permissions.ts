@@ -152,13 +152,13 @@ const TECHNICAL_ROLES = new Set([
 
 export function normalizeRoles(
   rawRoles?: string[] | null,
-  selectedRoleType?: 'customer' | 'admin'
+  _selectedRoleType?: 'customer' | 'admin'
 ): string[] {
   if (!rawRoles || rawRoles.length === 0) {
-    return selectedRoleType === 'customer' ? ['CUSTOMER'] : ['OWNER'];
+    return [];
   }
 
-  // Filter out internal Keycloak technical scopes and system realm roles
+  // Filter out internal Keycloak technical scopes and system realm roles without inventing privileges
   const cleaned = rawRoles.filter((r) => {
     if (!r) return false;
     const upper = r.toUpperCase();
@@ -167,20 +167,7 @@ export function normalizeRoles(
     return true;
   });
 
-  const isRestrictedRole = cleaned.some((r) =>
-    ['MANAGER', 'STAFF', 'CUSTOMER'].includes(r.toUpperCase())
-  );
-
-  const result = [...cleaned];
-  if (selectedRoleType === 'customer') {
-    if (!result.some((r) => r.toUpperCase() === 'CUSTOMER')) {
-      result.push('CUSTOMER');
-    }
-  } else {
-    if (!isRestrictedRole && !result.some((r) => ['OWNER', 'TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER'].includes(r.toUpperCase()))) {
-      result.unshift('OWNER');
-    }
-  }
+  const result = Array.from(new Set(cleaned));
 
   // Prioritize well-known business roles so the primary role is always at index 0
   const rolePriority = [
@@ -198,7 +185,7 @@ export function normalizeRoles(
     return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
   });
 
-  return result.length > 0 ? result : (selectedRoleType === 'customer' ? ['CUSTOMER'] : ['OWNER']);
+  return result;
 }
 
 export function hasRole(
@@ -227,19 +214,13 @@ export function isCustomer(roles: string[] | undefined | null): boolean {
 }
 
 export function isTenantAdmin(roles: string[] | undefined | null): boolean {
-  if (!roles || roles.length === 0) return true;
-  const adminRoles = ['OWNER', 'MANAGER', 'SUPER_ADMIN', 'SUPERADMIN', 'TENANT_ADMIN', 'ADMIN'];
-  // If user only has technical roles (e.g. offline_access, default-roles-erp-realm), grant admin access
-  const hasBusinessRoles = roles.some((r) =>
-    !TECHNICAL_ROLES.has(r.toUpperCase()) && !r.toUpperCase().startsWith('DEFAULT-ROLES-')
-  );
-  if (!hasBusinessRoles) return true;
+  if (!roles || roles.length === 0) return false;
+  const adminRoles = ['OWNER', 'MANAGER', 'STAFF', 'SUPER_ADMIN', 'SUPERADMIN', 'TENANT_ADMIN', 'ADMIN'];
   return roles.some((r) => adminRoles.includes(r.toUpperCase()));
 }
 
 export function isCustomerAuthorized(roles: string[] | undefined | null): boolean {
-  if (!roles || roles.length === 0) return true;
-  // Any authenticated customer or owner can use the customer portal
-  return true;
+  if (!roles || roles.length === 0) return false;
+  return roles.some((r) => r.toUpperCase() === 'CUSTOMER');
 }
 
