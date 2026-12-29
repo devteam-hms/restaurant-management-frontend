@@ -183,5 +183,68 @@ export const userService = {
       throw new Error(extractErrorMessage(err));
     }
   },
+
+  /**
+   * Publicly verify an invitation token before accepting credentials
+   * GET /invitations/verify/{token}
+   */
+  async verifyInvitation(token: string): Promise<{
+    invitation_id: string;
+    token: string;
+    email: string;
+    recipient_name?: string | null;
+    role: string;
+    tenant_id: string;
+    tenant_name: string;
+    restaurant_id?: string | null;
+    restaurant_name?: string | null;
+    branch_id?: string | null;
+    branch_name?: string | null;
+    status: string;
+    is_expired: boolean;
+    expires_at: string;
+  }> {
+    try {
+      const response = await apiClient.get(
+        `/invitations/verify/${encodeURIComponent(token.trim())}`
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
+
+  /**
+   * Accept an invitation, configure initial password in Keycloak, and activate account
+   * POST /invitations/{token}/accept
+   */
+  async acceptInvitation(
+    token: string,
+    payload: {
+      password: string;
+      full_name?: string;
+      phone?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    message: string;
+    email: string;
+    role: string;
+    tenant_id: string;
+  }> {
+    try {
+      const response = await apiClient.post(
+        `/invitations/${encodeURIComponent(token.trim())}/accept`,
+        {
+          password: payload.password,
+          full_name: payload.full_name?.trim() || undefined,
+          phone: payload.phone?.trim() || undefined,
+        }
+      );
+      return response.data;
+    } catch (err: any) {
+      throw new Error(extractErrorMessage(err));
+    }
+  },
 };
 

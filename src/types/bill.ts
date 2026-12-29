@@ -25,6 +25,11 @@ export interface BillItem {
   subtotal: number;
   discount?: number;
   discount_amount: number; // Compatibility alias
+  manual_discount?: number;
+  loyalty_points_redeemed?: number;
+  loyalty_discount?: number;
+  loyalty_point_value?: number | null;
+  loyalty_status?: string;
   tax_rate?: number;
   tax?: number;
   tax_percentage: number; // Compatibility alias (tax_rate * 100)

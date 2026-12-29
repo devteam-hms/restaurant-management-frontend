@@ -33,7 +33,7 @@ export const CustomerExplorePage: React.FC = () => {
     const init = async () => {
       setIsLoading(true);
       try {
-        const res = await restaurantService.getRestaurants();
+        const res = await restaurantService.getPublicRestaurants({ limit: 100 });
         if (!isMounted) return;
         const restList = res.data || [];
         setRestaurants(restList);
@@ -43,7 +43,7 @@ export const CustomerExplorePage: React.FC = () => {
             : null;
           const firstRest = matchRest || restList[0];
           setSelectedRestaurant(firstRest);
-          const bRes = await branchService.getBranches({ restaurant_id: firstRest.restaurant_id });
+          const bRes = await branchService.getPublicBranches(firstRest.restaurant_id, { limit: 100 });
           if (!isMounted) return;
           const branchList = bRes.data || [];
           setBranches(branchList);
@@ -54,7 +54,7 @@ export const CustomerExplorePage: React.FC = () => {
             const firstBranch = matchBranch?.branch_id || branchList[0].branch_id;
             setSelectedBranchId(firstBranch);
             try {
-              const mRes = await menuService.getMenusByBranch(firstBranch, { limit: 100 });
+              const mRes = await menuService.getPublicMenusByBranch(firstBranch, { limit: 100 });
               if (!isMounted) return;
               const branchItems = (mRes.data || []).filter(
                 (m) => String(m.branch_id) === String(firstBranch) && (m.status === undefined || m.status === 1)
@@ -84,7 +84,7 @@ export const CustomerExplorePage: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [urlRestaurantId, urlBranchId]);
 
   const handleSelectRestaurant = async (rest: RestaurantItem) => {
     if (selectedRestaurant?.restaurant_id === rest.restaurant_id) return;
@@ -94,14 +94,14 @@ export const CustomerExplorePage: React.FC = () => {
     setSelectedBranchId('');
     setMenus([]);
     try {
-      const bRes = await branchService.getBranches({ restaurant_id: rest.restaurant_id });
+      const bRes = await branchService.getPublicBranches(rest.restaurant_id, { limit: 100 });
       const branchList = bRes.data || [];
       setBranches(branchList);
       if (branchList.length > 0) {
         const bId = branchList[0].branch_id;
         setSelectedBranchId(bId);
         try {
-          const mRes = await menuService.getMenusByBranch(bId, { limit: 100 });
+          const mRes = await menuService.getPublicMenusByBranch(bId, { limit: 100 });
           const branchItems = (mRes.data || []).filter(
             (m) => String(m.branch_id) === String(bId) && (m.status === undefined || m.status === 1)
           );
@@ -130,7 +130,7 @@ export const CustomerExplorePage: React.FC = () => {
     setIsLoadingMenus(true);
     setMenus([]);
     try {
-      const mRes = await menuService.getMenusByBranch(branchId, { limit: 100 });
+      const mRes = await menuService.getPublicMenusByBranch(branchId, { limit: 100 });
       const branchItems = (mRes.data || []).filter(
         (m) => String(m.branch_id) === String(branchId) && (m.status === undefined || m.status === 1)
       );
@@ -235,6 +235,24 @@ export const CustomerExplorePage: React.FC = () => {
             <p className="text-xs text-muted max-w-sm mx-auto">
               This branch has not added or published any menu dishes yet. Please select a different branch or restaurant.
             </p>
+            {branches.length > 1 && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                {branches
+                  .filter((b) => b.branch_id !== selectedBranchId)
+                  .map((b) => (
+                    <Button
+                      key={b.branch_id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleSelectBranch(b.branch_id)}
+                      className="text-xs"
+                    >
+                      View {b.branch_name} Menu
+                    </Button>
+                  ))}
+              </div>
+            )}
           </div>
         ) : filteredMenus.length === 0 ? (
           <div className="col-span-full py-16 text-center space-y-3 rounded-2xl border border-dashed border-border bg-surface/40 p-8">

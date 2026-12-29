@@ -3,6 +3,7 @@ import { AuthUser, LoginPayload } from '@/types/auth';
 import { TokenStorage } from '@/lib/token-storage';
 import { authService } from '@/services/auth.service';
 import { customerService } from '@/services/customer.service';
+import { loyaltyService } from '@/services/loyalty.service';
 import { isTenantAdmin, isCustomerAuthorized, normalizeRoles } from '@/lib/permissions';
 import { useToast } from './ToastContext';
 
@@ -91,8 +92,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const storedUser = TokenStorage.getUser();
       const token = TokenStorage.getAccessToken();
       const storedRoleType = TokenStorage.getSelectedRoleType();
+      const mockFallbackEnabled = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
 
-      if (token && storedUser) {
+      if (token && token.startsWith('mock_jwt_') && !mockFallbackEnabled) {
+        // Purge stale offline demo session so real backend auth & data load cleanly
+        TokenStorage.clearAll();
+      } else if (token && storedUser) {
         const sanitized: AuthUser = {
           ...storedUser,
           roles: normalizeRoles(storedUser.roles, storedRoleType || undefined),

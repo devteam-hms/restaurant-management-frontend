@@ -47,6 +47,7 @@ export const AppRoutes: React.FC = () => {
       <Route path="/login" element={<RoleSelectionLoginPage />} />
       <Route path="/register" element={<RegisterSelectionPage />} />
       <Route path="/register/customer" element={<CustomerRegisterPage />} />
+      <Route path="/accept-invitation" element={<CustomerRegisterPage />} />
       <Route path="/register/owner" element={<OwnerRegisterPage />} />
 
       {/* Customer Portal (Protected) */}

@@ -254,4 +254,42 @@ export const menuService = {
       throw new Error(extractErrorMessage(err));
     }
   },
+
+  /**
+   * Get active public menus under a specific branch for customer discovery
+   * GET /restaurants/public/branches/{branch_id}/menus
+   */
+  async getPublicMenusByBranch(
+    branchId: string,
+    params: GetMenusByBranchParams = {}
+  ): Promise<PaginatedResponse<MenuItem>> {
+    try {
+      const response = await apiClient.get<PaginatedResponse<MenuItem>>(
+        `/restaurants/public/branches/${encodeURIComponent(branchId)}/menus`,
+        {
+          params: {
+            page: params.page || 1,
+            limit: params.limit || 100,
+          },
+        }
+      );
+      return response.data;
+    } catch (err: any) {
+      const isNetworkErr = err?.code === 'ERR_NETWORK' || !err.response;
+      const enableMock = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
+      if (isNetworkErr && enableMock) {
+        const items = menusCache.filter(
+          (m) => m.branch_id === branchId && (m.status === undefined || m.status === 1)
+        );
+        return {
+          data: items,
+          total: items.length,
+          page: params.page || 1,
+          limit: params.limit || 100,
+          total_pages: Math.ceil(items.length / (params.limit || 100)) || 1,
+        };
+      }
+      throw new Error(extractErrorMessage(err));
+    }
+  },
 };

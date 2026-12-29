@@ -28,17 +28,17 @@ export const RestaurantDetailPage: React.FC = () => {
       if (!id) return;
       setIsLoading(true);
       try {
-        const rest = await restaurantService.getRestaurantById(id);
+        const rest = await restaurantService.getPublicRestaurantById(id);
         setRestaurant(rest);
 
-        const branchRes = await branchService.getBranches({ restaurant_id: id });
+        const branchRes = await branchService.getPublicBranches(id, { limit: 100 });
         setBranches(branchRes.data);
 
         if (branchRes.data.length > 0) {
           const firstBranchId = branchRes.data[0].branch_id;
           setSelectedBranchId(firstBranchId);
           try {
-            const menuRes = await menuService.getMenusByBranch(firstBranchId, { limit: 100 });
+            const menuRes = await menuService.getPublicMenusByBranch(firstBranchId, { limit: 100 });
             const branchItems = (menuRes.data || []).filter(
               (m) => String(m.branch_id) === String(firstBranchId)
             );
@@ -62,7 +62,7 @@ export const RestaurantDetailPage: React.FC = () => {
     setSelectedBranchId(bId);
     setMenus([]);
     try {
-      const menuRes = await menuService.getMenusByBranch(bId, { limit: 100 });
+      const menuRes = await menuService.getPublicMenusByBranch(bId, { limit: 100 });
       const branchItems = (menuRes.data || []).filter(
         (m) => String(m.branch_id) === String(bId)
       );

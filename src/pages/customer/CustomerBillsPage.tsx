@@ -181,23 +181,39 @@ export const CustomerBillsPage: React.FC = () => {
             {/* Calculations Breakdown */}
             <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-3 text-xs">
               <div className="flex justify-between text-muted">
-                <span>Items Subtotal</span>
+                <span>Subtotal</span>
                 <span className="font-mono text-foreground">{formatCurrency(selectedBill.subtotal)}</span>
               </div>
-              {selectedBill.discount_amount > 0 && (
-                <div className="flex justify-between text-success">
-                  <span>Special Privilege Discount</span>
-                  <span className="font-mono">-{formatCurrency(selectedBill.discount_amount)}</span>
+                { Number(selectedBill.manual_discount ?? 0) > 0 && (
+                  <div className="flex justify-between text-success">
+                    <span>Privilege Discount</span>
+                    <span className="font-mono">-{formatCurrency(Number(selectedBill.manual_discount ?? 0))}</span>
+                  </div>
+                )}
+              {Number(selectedBill.loyalty_points_redeemed ?? 0) > 0 && (
+                <div className="flex justify-between text-primary">
+                  <span>Loyalty Points Redeemed ({selectedBill.loyalty_points_redeemed} pts)</span>
+                  <span className="font-mono font-semibold">
+                    -{formatCurrency(Number(selectedBill.loyalty_discount ?? 0))}
+                  </span>
                 </div>
               )}
+              {Number(selectedBill.manual_discount ?? 0) === 0 &&
+                Number(selectedBill.loyalty_discount ?? 0) === 0 &&
+                selectedBill.discount_amount > 0 && (
+                  <div className="flex justify-between text-success">
+                    <span>Special Privilege Discount</span>
+                    <span className="font-mono">-{formatCurrency(selectedBill.discount_amount)}</span>
+                  </div>
+                )}
               <div className="flex justify-between text-muted">
                 <span>
-                  GST (CGST + SGST @ {selectedBill.tax_percentage}%)
+                  Tax (GST @ {selectedBill.tax_percentage}%)
                 </span>
                 <span className="font-mono text-foreground">{formatCurrency(selectedBill.tax_amount)}</span>
               </div>
               <div className="pt-3 border-t border-border flex justify-between font-bold text-base">
-                <span className="text-foreground">Total Paid</span>
+                <span className="text-foreground">Final Payable Amount</span>
                 <span className="font-mono text-primary">{formatCurrency(selectedBill.final_amount)}</span>
               </div>
             </div>

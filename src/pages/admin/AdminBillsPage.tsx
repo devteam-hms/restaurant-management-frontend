@@ -13,8 +13,11 @@ import {
   Building2,
   GitBranch,
   Search,
+  Award,
 } from 'lucide-react';
 import { BillItem, PaymentMethod, PaymentStatus } from '@/types/bill';
+import { BillLoyaltyEligibility } from '@/types/loyalty';
+import { loyaltyService } from '@/services/loyalty.service';
 import { OrderItemResponseModel } from '@/types/order';
 import { BranchItem } from '@/types/branch';
 import { RestaurantItem } from '@/types/restaurant';
@@ -65,6 +68,10 @@ export const AdminBillsPage: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState(false);
 
   const [selectedBill, setSelectedBill] = useState<BillItem | null>(null);
+  const [billLoyaltyEligibility, setBillLoyaltyEligibility] = useState<BillLoyaltyEligibility | null>(null);
+  const [loadingEligibility, setLoadingEligibility] = useState(false);
+  const [redeemPointsInput, setRedeemPointsInput] = useState<string>('');
+  const [isRedeemingPoints, setIsRedeemingPoints] = useState(false);
   const [editPaymentStatus, setEditPaymentStatus] = useState<BillItem | null>(null);
   const [newPayStatus, setNewPayStatus] = useState<PaymentStatus>('PAID');
   const [billToCancel, setBillToCancel] = useState<BillItem | null>(null);
@@ -167,6 +174,69 @@ export const AdminBillsPage: React.FC = () => {
       loadData();
     } catch (e: any) {
       toastError('Update Failed', typeof e === 'string' ? e : e?.message || 'Update failed');
+    }
+  };
+
+  // Fetch loyalty eligibility whenever cashier inspects a bill
+  useEffect(() => {
+    if (!selectedBill) {
+      setBillLoyaltyEligibility(null);
+      setRedeemPointsInput('');
+      return;
+    }
+    let active = true;
+    setLoadingEligibility(true);
+    loyaltyService
+      .getBillLoyaltyEligibility(selectedBill.id)
+      .then((res) => {
+        if (active) {
+          setBillLoyaltyEligibility(res);
+        }
+      })
+      .catch(() => {
+        if (active) setBillLoyaltyEligibility(null);
+      })
+      .finally(() => {
+        if (active) setLoadingEligibility(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedBill?.id]);
+
+  const handleApplyLoyaltyPoints = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBill) return;
+    const pts = parseInt(redeemPointsInput, 10);
+    if (!Number.isFinite(pts) || pts <= 0) {
+      toastError('Invalid Points', 'Please enter a valid positive number of loyalty points.');
+      return;
+    }
+
+    setIsRedeemingPoints(true);
+    try {
+      const updated = await loyaltyService.redeemPointsOnBill(
+        selectedBill.id,
+        pts,
+        `bill-redeem-${selectedBill.id}-${pts}`
+      );
+      setSelectedBill((prev) => (prev ? { ...prev, ...updated } : updated));
+      const freshEligibility = await loyaltyService
+        .getBillLoyaltyEligibility(selectedBill.id)
+        .catch(() => null);
+      if (freshEligibility) setBillLoyaltyEligibility(freshEligibility);
+      setRedeemPointsInput('');
+      success(
+        'Loyalty Points Applied',
+        `${updated.loyalty_points_redeemed ?? pts} points redeemed (-${formatCurrency(
+          Number(updated.loyalty_discount ?? 0)
+        )}).`
+      );
+      loadData(true);
+    } catch (err: any) {
+      toastError('Redemption Failed', err?.message || 'Unable to redeem loyalty points.');
+    } finally {
+      setIsRedeemingPoints(false);
     }
   };
 
@@ -305,11 +375,10 @@ export const AdminBillsPage: React.FC = () => {
               <button
                 key={st}
                 onClick={() => setPaymentStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all whitespace-nowrap ${
-                  paymentStatusFilter === st
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all whitespace-nowrap ${paymentStatusFilter === st
                     ? 'bg-primary text-background font-semibold shadow-gold-glow'
                     : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
-                }`}
+                  }`}
               >
                 {st}
               </button>
@@ -641,26 +710,103 @@ export const AdminBillsPage: React.FC = () => {
               </div>
             )}
 
+            {/* Cashier Loyalty Redemption Controls */}
+            {selectedBill.bill_status !== 'CANCELLED' && (
+              <div className="p-4 rounded-xl bg-surface-secondary/70 border border-primary/30 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-foreground flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-primary" />
+                    <span>Customer Loyalty Points</span>
+                  </span>
+                  <span className="font-mono font-semibold text-primary">
+                    {loadingEligibility
+                      ? 'Checking balance...'
+                      : billLoyaltyEligibility
+                        ? `${billLoyaltyEligibility.available_balance} pts available`
+                        : 'Balance unavailable'}
+                  </span>
+                </div>
+
+                {billLoyaltyEligibility && (
+                  <p className="text-[11px] text-muted">
+                    Rate: 1 pt = ₹{billLoyaltyEligibility.policy.point_value_inr} • Min{' '}
+                    {billLoyaltyEligibility.policy.min_redemption_points} pts • Max{' '}
+                    {billLoyaltyEligibility.max_redeemable_points} pts on this bill
+                  </p>
+                )}
+
+                {selectedBill.payment_status === 'PENDING' &&
+                  billLoyaltyEligibility?.can_redeem && (
+                    <form onSubmit={handleApplyLoyaltyPoints} className="flex items-center gap-2 pt-1">
+                      <input
+                        type="number"
+                        min={billLoyaltyEligibility.policy.min_redemption_points}
+                        max={billLoyaltyEligibility.max_redeemable_points}
+                        step={1}
+                        placeholder={`Enter points (${billLoyaltyEligibility.policy.min_redemption_points}–${billLoyaltyEligibility.max_redeemable_points})`}
+                        value={redeemPointsInput}
+                        onChange={(e) => setRedeemPointsInput(e.target.value)}
+                        className="flex-1 bg-surface text-foreground text-xs rounded-xl px-3 py-2 border border-border focus:border-primary focus:outline-none"
+                      />
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        isLoading={isRedeemingPoints}
+                        disabled={!redeemPointsInput}
+                      >
+                        Redeem Points
+                      </Button>
+                    </form>
+                  )}
+
+                {billLoyaltyEligibility && !billLoyaltyEligibility.can_redeem && billLoyaltyEligibility.reason && (
+                  <p className="text-[11px] text-muted italic">
+                    {billLoyaltyEligibility.reason}
+                    {selectedBill.loyalty_status ? ` (Loyalty Status: ${selectedBill.loyalty_status})` : ''}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Financial Summary */}
             <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-2 text-xs">
               <div className="flex justify-between text-muted">
                 <span>Subtotal</span>
                 <span className="font-mono text-foreground">{formatCurrency(selectedBill.subtotal)}</span>
               </div>
-              {selectedBill.discount_amount > 0 && (
-                <div className="flex justify-between text-success">
-                  <span>Privilege Concession / Discount</span>
+                { Number(selectedBill.manual_discount ?? 0) > 0 && (
+                  <div className="flex justify-between text-success">
+                    <span>Privilege Discount</span>
+                    <span className="font-mono font-semibold">
+                      -{formatCurrency(Number(selectedBill.manual_discount ?? 0))}
+                    </span>
+                  </div>
+                )}
+              {Number(selectedBill.loyalty_points_redeemed ?? 0) > 0 && (
+                <div className="flex justify-between text-primary">
+                  <span>Loyalty Discount ({selectedBill.loyalty_points_redeemed} pts)</span>
                   <span className="font-mono font-semibold">
-                    -{formatCurrency(selectedBill.discount_amount)}
+                    -{formatCurrency(Number(selectedBill.loyalty_discount ?? 0))}
                   </span>
                 </div>
               )}
+              {Number(selectedBill.manual_discount ?? 0) === 0 &&
+                Number(selectedBill.loyalty_discount ?? 0) === 0 &&
+                selectedBill.discount_amount > 0 && (
+                  <div className="flex justify-between text-success">
+                    <span>Privilege Concession / Discount</span>
+                    <span className="font-mono font-semibold">
+                      -{formatCurrency(selectedBill.discount_amount)}
+                    </span>
+                  </div>
+                )}
               <div className="flex justify-between text-muted">
-                <span>Statutory GST ({selectedBill.tax_percentage}%)</span>
+                <span>Tax (GST @ {selectedBill.tax_percentage}%)</span>
                 <span className="font-mono text-foreground">{formatCurrency(selectedBill.tax_amount)}</span>
               </div>
               <div className="pt-2 border-t border-border flex justify-between font-bold text-base">
-                <span className="text-foreground">Total Invoiced Amount</span>
+                <span className="text-foreground">Final Payable Amount</span>
                 <span className="font-mono text-primary">{formatCurrency(selectedBill.final_amount)}</span>
               </div>
             </div>

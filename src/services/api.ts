@@ -10,7 +10,7 @@ export const apiClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000,
+  timeout: 25000,
 });
 
 let isRefreshing = false;
@@ -173,7 +173,7 @@ export function extractErrorMessage(error: any): string {
       return 'Identity provider error: Unable to communicate with Keycloak.';
     }
     if (error.code === 'ERR_NETWORK') {
-      return 'Backend service is currently unreachable. Operating in interactive offline mode.';
+      return `Unable to reach backend service at ${API_BASE_URL}. Please ensure the backend server is running.`;
     }
     if (error.message) {
       return error.message;
