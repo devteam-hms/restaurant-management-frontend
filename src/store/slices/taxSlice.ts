@@ -103,7 +103,10 @@ export const taxSlice = createSlice({
       .addCase(fetchTaxes.fulfilled, (state, action) => {
         state.isLoading = false;
         state.items = action.payload;
-        state.activeTax = action.payload.find((t) => t.is_active) || action.payload[0] || null;
+        state.activeTax =
+          action.payload.find((t) => t.is_active && !t.branch_id && t.tenant_id) ||
+          action.payload.find((t) => t.is_active) ||
+          null;
       })
       .addCase(fetchTaxes.rejected, (state, action) => {
         state.isLoading = false;

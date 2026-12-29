@@ -1,9 +1,10 @@
 export enum RoleEnum {
   SUPER_ADMIN = "SUPER_ADMIN",
+  CUSTOMER = "CUSTOMER",
   OWNER = "OWNER",
   MANAGER = "MANAGER",
   STAFF = "STAFF",
-  CUSTOMER = "CUSTOMER",
+  END_USER = "END_USER",
 }
 
 export enum PermissionEnum {
@@ -36,6 +37,9 @@ export enum PermissionEnum {
   UPDATE_BILL = "bill:update",
   CANCEL_BILL = "bill:cancel",
   MANAGE_TAX = "tax:manage",
+  CREATE_TAX_CONFIG = "tax:create",
+  UPDATE_TAX_CONFIG = "tax:update",
+  DELETE_TAX_CONFIG = "tax:delete",
   VIEW_TAX = "tax:view",
 }
 

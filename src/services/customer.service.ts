@@ -31,12 +31,12 @@ let customersCache = [...INITIAL_CUSTOMERS];
 
 export const customerService = {
   /**
-   * Get registered customers for Tenant Admin by querying backend GET /users?role=CUSTOMER
+   * Get registered customers for Tenant Admin by querying backend GET /users?role=END_USER
    */
   async getCustomers(): Promise<CustomerProfile[]> {
     try {
       const response = await apiClient.get<any>('/users', {
-        params: { role: 'CUSTOMER', limit: 100 },
+        params: { role: 'END_USER', limit: 100 },
       });
       const items = response.data?.data || [];
       return items.map((u: any, idx: number) => {
@@ -55,7 +55,7 @@ export const customerService = {
           phone: u.phone || undefined,
           avatar: u.profile_picture || undefined,
           status: u.status || 'ACTIVE',
-          role: u.role || 'CUSTOMER',
+          role: u.role || 'END_USER',
           branch_id: u.branch_id || undefined,
           loyalty_tier: 'Registered Guest',
           total_orders: 0,
@@ -106,7 +106,7 @@ export const customerService = {
         created_at: d.created_at,
       };
     } catch (err: any) {
-      // If 403 (account lacks CUSTOMER role in Keycloak) or 404, fallback cleanly to authenticated user session
+      // If 403 (account lacks END_USER role in Keycloak) or 404, fallback cleanly to authenticated user session
       if (err?.response?.status === 403 || err?.response?.status === 404) {
         if (currentUser) {
           return {
@@ -173,7 +173,7 @@ export const customerService = {
         created_at: d.created_at,
       };
     } catch (err: any) {
-      // If 403 (e.g. account lacks CUSTOMER role in Keycloak) or 404, gracefully preserve updated details in local session
+      // If 403 (e.g. account lacks END_USER role in Keycloak) or 404, gracefully preserve updated details in local session
       if (err?.response?.status === 403 || err?.response?.status === 404) {
         if (currentUser) {
           const updatedName = payload.name || `${firstName || ''} ${lastName || ''}`.trim() || currentUser.name || 'Valued Guest';

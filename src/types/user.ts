@@ -1,3 +1,4 @@
+// Legacy RMS invitation & membership types (preserved for invitation workflows)
 export interface UserItem {
   user_id: string;
   tenant_id: string;
@@ -31,7 +32,7 @@ export interface ManagedUserItem {
   tenant_id: string;
   name: string;
   email: string;
-  role: 'MANAGER' | 'STAFF' | 'CUSTOMER' | 'OWNER' | string;
+  role: 'MANAGER' | 'STAFF' | 'END_USER' | 'OWNER' | string;
   invitation_status: 'INVITED' | 'PENDING' | 'ACCEPTED' | 'FAILED' | 'EXPIRED' | string;
   delivery_status: 'PENDING' | 'SENT' | 'FAILED' | string;
   delivery_error?: string | null;
@@ -72,8 +73,74 @@ export interface GetManagedUsersParams {
 export interface InviteUserPayload {
   full_name: string;
   email: string;
-  role: 'MANAGER' | 'STAFF' | 'CUSTOMER';
+  role: 'MANAGER' | 'STAFF' | 'END_USER';
   restaurant_id?: string;
   branch_id?: string;
 }
 
+// Tenant User Management API types (`https://api.fastteamdev.space/user/api/v1/users/*`)
+export interface TenantUserLocation {
+  label?: string;
+  type: 'Point';
+  coordinates: [number, number];
+  addressLine1?: string;
+  addressLine2?: string;
+  landmark?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+  formattedAddress?: string;
+  placeId?: string;
+}
+
+export interface TenantUser {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  userType: string;
+  customRoleId?: string | null;
+  customRoleName?: string | null;
+  roleName?: string | null;
+  status?: string | null;
+  isActive?: boolean | null;
+  location?: TenantUserLocation | null;
+  restaurantName?: string | null;
+  branchName?: string | null;
+  tenantId?: string | null;
+  tenantName?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CreateTenantUserPayload {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  userType: 'TENANT_USER';
+  customRoleId: string;
+  location?: TenantUserLocation;
+}
+
+export interface UpdateTenantUserPayload {
+  customRoleId?: string;
+  firstName?: string;
+  lastName?: string;
+}
+
+export interface TenantUsersPaginatedResult {
+  items: TenantUser[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface TenantUserApiResponse<T = unknown> {
+  status: string;
+  message?: string | null;
+  data: T;
+}

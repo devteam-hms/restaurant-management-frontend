@@ -19,12 +19,22 @@ export const CustomerBillsPage: React.FC = () => {
   const { error: toastError, success: toastSuccess } = useToast();
 
   useEffect(() => {
+    let isMounted = true;
     const fetchBills = async () => {
+      const branchesPromise = branchService.getBranches({ limit: 100 }).catch(() => ({ data: [] }));
       try {
-        const [res, branchesRes] = await Promise.all([
-          billService.getBills({ page: 1, limit: 50 }),
-          branchService.getBranches({ limit: 100 }).catch(() => ({ data: [] })),
-        ]);
+        const res = await billService.getBills({ page: 1, limit: 50 });
+        if (!isMounted) return;
+
+        const baseBills = (res.data || []).map((b) => ({
+          ...b,
+          branch_name: b.branch_name || 'Dining Hall',
+        }));
+        setBills(baseBills);
+        setIsLoading(false);
+
+        const branchesRes = await branchesPromise;
+        if (!isMounted) return;
 
         const branchMap = new Map<string, string>();
         (branchesRes.data || []).forEach((b) => {
@@ -33,20 +43,24 @@ export const CustomerBillsPage: React.FC = () => {
           }
         });
 
-        const enriched = (res.data || []).map((b) => ({
-          ...b,
-          branch_name: branchMap.get(b.branch_id) || b.branch_name || 'Dining Hall',
-        }));
-
-        setBills(enriched);
+        setBills((prev) =>
+          prev.map((b) => ({
+            ...b,
+            branch_name: branchMap.get(b.branch_id) || b.branch_name || 'Dining Hall',
+          }))
+        );
       } catch (e: any) {
-        toastError('Failed to load bills', e.message);
-      } finally {
-        setIsLoading(false);
+        if (isMounted) {
+          toastError('Failed to load bills', e.message);
+          setIsLoading(false);
+        }
       }
     };
     fetchBills();
-  }, [toastError]);
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   return (
     <div className="space-y-8">
@@ -184,12 +198,12 @@ export const CustomerBillsPage: React.FC = () => {
                 <span>Subtotal</span>
                 <span className="font-mono text-foreground">{formatCurrency(selectedBill.subtotal)}</span>
               </div>
-                { Number(selectedBill.manual_discount ?? 0) > 0 && (
-                  <div className="flex justify-between text-success">
-                    <span>Privilege Discount</span>
-                    <span className="font-mono">-{formatCurrency(Number(selectedBill.manual_discount ?? 0))}</span>
-                  </div>
-                )}
+              {Number(selectedBill.manual_discount ?? 0) > 0 && (
+                <div className="flex justify-between text-success">
+                  <span>Privilege Discount</span>
+                  <span className="font-mono">-{formatCurrency(Number(selectedBill.manual_discount ?? 0))}</span>
+                </div>
+              )}
               {Number(selectedBill.loyalty_points_redeemed ?? 0) > 0 && (
                 <div className="flex justify-between text-primary">
                   <span>Loyalty Points Redeemed ({selectedBill.loyalty_points_redeemed} pts)</span>

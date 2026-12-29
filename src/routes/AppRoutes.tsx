@@ -12,7 +12,7 @@ import { RestaurantDetailPage } from '@/pages/public/RestaurantDetailPage';
 import { RoleSelectionLoginPage } from '@/pages/auth/RoleSelectionLoginPage';
 import { RegisterSelectionPage } from '@/pages/auth/RegisterSelectionPage';
 import { CustomerRegisterPage } from '@/pages/auth/CustomerRegisterPage';
-import { OwnerRegisterPage } from '@/pages/auth/OwnerRegisterPage';
+import { TenantRegistrationPage } from '@/pages/auth/TenantRegistrationPage';
 
 // Customer Pages
 import { CustomerOverviewPage } from '@/pages/customer/CustomerOverviewPage';
@@ -31,6 +31,7 @@ import { AdminOrdersPage } from '@/pages/admin/AdminOrdersPage';
 import { AdminBillsPage } from '@/pages/admin/AdminBillsPage';
 import { AdminTaxPage } from '@/pages/admin/AdminTaxPage';
 import { AdminUsersPage } from '@/pages/admin/AdminUsersPage';
+import { AdminRolesPage } from '@/pages/admin/AdminRolesPage';
 import { AdminSettingsPage } from '@/pages/admin/AdminSettingsPage';
 
 export const AppRoutes: React.FC = () => {
@@ -48,7 +49,9 @@ export const AppRoutes: React.FC = () => {
       <Route path="/register" element={<RegisterSelectionPage />} />
       <Route path="/register/customer" element={<CustomerRegisterPage />} />
       <Route path="/accept-invitation" element={<CustomerRegisterPage />} />
-      <Route path="/register/owner" element={<OwnerRegisterPage />} />
+      <Route path="/register/owner" element={<TenantRegistrationPage />} />
+      <Route path="/register/organization" element={<TenantRegistrationPage />} />
+      <Route path="/register/tenant" element={<TenantRegistrationPage />} />
 
       {/* Customer Portal (Protected) */}
       <Route
@@ -84,6 +87,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="bills" element={<AdminBillsPage />} />
         <Route path="taxes" element={<AdminTaxPage />} />
         <Route path="users" element={<AdminUsersPage />} />
+        <Route path="roles" element={<AdminRolesPage />} />
         <Route path="customers" element={<AdminUsersPage />} />
         <Route path="settings" element={<AdminSettingsPage />} />
       </Route>

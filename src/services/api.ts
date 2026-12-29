@@ -1,5 +1,6 @@
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { TokenStorage } from '@/lib/token-storage';
+import { ensureFreshAccessToken } from '@/lib/jwt';
 import { TokenResponse } from '@/types/auth';
 
 export const API_BASE_URL =
@@ -12,6 +13,42 @@ export const apiClient = axios.create({
   },
   timeout: 25000,
 });
+
+// Coalesce concurrent identical in-flight GET requests (e.g. StrictMode double-mounts)
+const inFlightGetRequests = new Map<string, Promise<any>>();
+
+const serializeParams = (params: unknown): string => {
+  if (!params || typeof params !== 'object') {
+    return params ? String(params) : '';
+  }
+  const entries = Object.entries(params as Record<string, unknown>)
+    .filter(([, value]) => value !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(entries);
+};
+
+const buildGetDedupKey = (url: string, config?: AxiosRequestConfig): string => {
+  const token = TokenStorage.getAccessToken() || '';
+  const responseType = config?.responseType || '';
+  return `${url}|${serializeParams(config?.params)}|${responseType}|${token.slice(-16)}`;
+};
+
+const originalGet = apiClient.get.bind(apiClient);
+apiClient.get = ((url: string, config?: AxiosRequestConfig) => {
+  if (config?.signal) {
+    return originalGet(url, config);
+  }
+  const key = buildGetDedupKey(url, config);
+  const existing = inFlightGetRequests.get(key);
+  if (existing) {
+    return existing;
+  }
+  const requestPromise = originalGet(url, config).finally(() => {
+    inFlightGetRequests.delete(key);
+  });
+  inFlightGetRequests.set(key, requestPromise);
+  return requestPromise;
+}) as typeof apiClient.get;
 
 let isRefreshing = false;
 let failedQueue: Array<{
@@ -30,10 +67,18 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = [];
 };
 
-// Request Interceptor: attach Bearer access token
+// Request Interceptor: attach Bearer access token (proactively refreshing expired tokens)
 apiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const token = TokenStorage.getAccessToken();
+  async (config: InternalAxiosRequestConfig) => {
+    const url = config.url || '';
+    const isAuthEndpoint =
+      url.includes('/auth/login') ||
+      url.includes('/auth/refresh') ||
+      url.includes('/tenants/signup');
+
+    const token = isAuthEndpoint
+      ? TokenStorage.getAccessToken()
+      : await ensureFreshAccessToken(API_BASE_URL);
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -84,6 +129,7 @@ apiClient.interceptors.response.use(
       if (!refreshToken) {
         isRefreshing = false;
         TokenStorage.clearAll();
+        TokenStorage.notifyAuthExpired();
         return Promise.reject(error);
       }
 
@@ -118,6 +164,7 @@ apiClient.interceptors.response.use(
       } catch (refreshErr) {
         processQueue(refreshErr, null);
         TokenStorage.clearAll();
+        TokenStorage.notifyAuthExpired();
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;

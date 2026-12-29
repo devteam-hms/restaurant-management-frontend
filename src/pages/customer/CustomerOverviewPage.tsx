@@ -46,15 +46,19 @@ export const CustomerOverviewPage: React.FC = () => {
   });
 
   useEffect(() => {
+    let isMounted = true;
+    const needsProfile = !customerName || !user?.avatar;
+
     const fetchData = async () => {
       try {
         const [ordersRes, billsRes, branchesRes, profileRes, loyaltyRes] = await Promise.all([
           orderService.getOrders({ page: 1, limit: 10 }),
           billService.getBills({ page: 1, limit: 10 }),
           branchService.getBranches({ limit: 100 }).catch(() => ({ data: [] })),
-          customerService.getProfile().catch(() => null),
+          needsProfile ? customerService.getProfile().catch(() => null) : Promise.resolve(null),
           loyaltyService.getMyLoyaltySummary().catch(() => null),
         ]);
+        if (!isMounted) return;
         if (loyaltyRes) {
           setLoyaltySummary(loyaltyRes);
         }
@@ -93,15 +97,16 @@ export const CustomerOverviewPage: React.FC = () => {
       } catch (e) {
         console.error('Failed to load customer overview', e);
       } finally {
-        setIsLoading(false);
+        if (isMounted) setIsLoading(false);
       }
     };
     fetchData();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  const activeOrders = orders.filter((o) =>
-    ['PLACED', 'CONFIRMED', 'PREPARING', 'READY'].includes(o.order_status)
-  );
+  const activeOrders = orders.filter((o) => o.order_status === 'PLACED');
   const completedOrders = orders.filter((o) => o.order_status === 'COMPLETED');
 
   const displayName =
@@ -136,31 +141,42 @@ export const CustomerOverviewPage: React.FC = () => {
       </div>
 
       {/* KPI Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
-          <Card elevation="glass" className="space-y-3 border-primary/30">
-            <div className="flex items-center justify-between text-muted">
-              <span className="text-xs uppercase tracking-wider font-medium">Loyalty Points</span>
-              <Award className="w-4 h-4 text-primary" />
-            </div>
-            <div className="font-serif text-3xl font-medium text-primary">
-              {isLoading ? '—' : loyaltySummary?.available_balance ?? 0}
-            </div>
-            <Link to="/customer/profile" className="text-[11px] text-muted hover:text-primary inline-flex items-center gap-1">
-              <span>Earned: {loyaltySummary?.total_earned ?? 0} • View ledger</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </Card>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
+        <Card elevation="glass" className="space-y-3 border-primary/30">
+          <div className="flex items-center justify-between text-muted">
+            <span className="text-xs uppercase tracking-wider font-medium">Loyalty Points</span>
+            <Award className="w-4 h-4 text-primary" />
+          </div>
+          <div className="font-serif text-3xl font-medium text-primary">
+            {isLoading ? '—' : loyaltySummary?.available_balance ?? 0}
+          </div>
+          <Link to="/customer/profile" className="text-[11px] text-muted hover:text-primary inline-flex items-center gap-1">
+            <span>Earned: {loyaltySummary?.total_earned ?? 0} • View ledger</span>
+            <ArrowRight className="w-3 h-3" />
+          </Link>
+        </Card>
 
-          <Card elevation="glass" className="space-y-3">
-            <div className="flex items-center justify-between text-muted">
-              <span className="text-xs uppercase tracking-wider font-medium">Total Orders</span>
-              <ShoppingBag className="w-4 h-4 text-primary" />
-            </div>
-            <div className="font-serif text-3xl font-medium text-foreground">
-              {isLoading ? '—' : totalOrdersCount}
-            </div>
-            <p className="text-[11px] text-muted">Lifetime culinary reservations</p>
-          </Card>
+        <Card elevation="glass" className="space-y-3">
+          <div className="flex items-center justify-between text-muted">
+            <span className="text-xs uppercase tracking-wider font-medium">Total Orders</span>
+            <ShoppingBag className="w-4 h-4 text-primary" />
+          </div>
+          <div className="font-serif text-3xl font-medium text-foreground">
+            {isLoading ? '—' : totalOrdersCount}
+          </div>
+          <p className="text-[11px] text-muted">Lifetime culinary reservations</p>
+        </Card>
+
+        <Card elevation="glass" className="space-y-3">
+          <div className="flex items-center justify-between text-muted">
+            <span className="text-xs uppercase tracking-wider font-medium">Active Orders</span>
+            <Clock className="w-4 h-4 text-warning" />
+          </div>
+          <div className="font-serif text-3xl font-medium text-foreground text-warning">
+            {isLoading ? '—' : activeOrders.length}
+          </div>
+          <p className="text-[11px] text-muted">Active placed orders</p>
+        </Card>
 
           <Card elevation="glass" className="space-y-3">
             <div className="flex items-center justify-between text-muted">

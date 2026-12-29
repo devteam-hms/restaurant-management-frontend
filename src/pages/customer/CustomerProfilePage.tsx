@@ -409,10 +409,10 @@ export const CustomerProfilePage: React.FC = () => {
                     <div className="flex items-start gap-3 min-w-0">
                       <span
                         className={`p-1.5 rounded-lg border shrink-0 mt-0.5 ${tx.transaction_type === 'EARN'
-                            ? 'bg-success/10 border-success/30 text-success'
-                            : tx.transaction_type === 'REVERSAL'
-                              ? 'bg-primary/10 border-primary/30 text-primary'
-                              : 'bg-danger/10 border-danger/30 text-danger'
+                          ? 'bg-success/10 border-success/30 text-success'
+                          : tx.transaction_type === 'REVERSAL'
+                            ? 'bg-primary/10 border-primary/30 text-primary'
+                            : 'bg-danger/10 border-danger/30 text-danger'
                           }`}
                       >
                         {tx.transaction_type === 'EARN' ? (
@@ -492,8 +492,8 @@ export const CustomerProfilePage: React.FC = () => {
                       key={i}
                       onClick={() => handleAvatarUpdate(url)}
                       className={`relative rounded-xl overflow-hidden cursor-pointer border-2 transition-all hover:scale-105 h-24 ${isSelected
-                          ? 'border-primary ring-2 ring-primary/40'
-                          : 'border-border/80 hover:border-primary/50'
+                        ? 'border-primary ring-2 ring-primary/40'
+                        : 'border-border/80 hover:border-primary/50'
                         }`}
                     >
                       <img

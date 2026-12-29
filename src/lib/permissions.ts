@@ -33,6 +33,38 @@ export const ROLE_PERMISSIONS: Record<RoleEnum, PermissionEnum[]> = {
     PermissionEnum.MANAGE_TAX,
     PermissionEnum.VIEW_TAX,
   ],
+  [RoleEnum.CUSTOMER]: [
+    PermissionEnum.INVITE_USERS,
+    PermissionEnum.MANAGE_USERS,
+    PermissionEnum.VIEW_USERS,
+    PermissionEnum.DELETE_USERS,
+    PermissionEnum.BRANCH_UPDATE_USERS,
+    PermissionEnum.MANAGE_TENANT,
+    PermissionEnum.UPDATE_TENANT,
+    PermissionEnum.DELETE_TENANT,
+    PermissionEnum.MANAGE_RESTAURANT,
+    PermissionEnum.UPDATE_RESTAURANT,
+    PermissionEnum.DELETE_RESTAURANT,
+    PermissionEnum.MANAGE_BRANCH,
+    PermissionEnum.UPDATE_BRANCH,
+    PermissionEnum.DELETE_BRANCH,
+    PermissionEnum.OPERATE_BRANCH,
+    PermissionEnum.CREATE_MENU,
+    PermissionEnum.UPDATE_MENU,
+    PermissionEnum.DELETE_MENU,
+    PermissionEnum.VIEW_MENU,
+    PermissionEnum.VIEW_PROFILE,
+    PermissionEnum.CREATE_ORDER,
+    PermissionEnum.VIEW_ORDER,
+    PermissionEnum.UPDATE_ORDER,
+    PermissionEnum.CANCEL_ORDER,
+    PermissionEnum.GENERATE_BILL,
+    PermissionEnum.VIEW_BILL,
+    PermissionEnum.UPDATE_BILL,
+    PermissionEnum.CANCEL_BILL,
+    PermissionEnum.MANAGE_TAX,
+    PermissionEnum.VIEW_TAX,
+  ],
   [RoleEnum.OWNER]: [
     PermissionEnum.INVITE_USERS,
     PermissionEnum.MANAGE_USERS,
@@ -104,7 +136,7 @@ export const ROLE_PERMISSIONS: Record<RoleEnum, PermissionEnum[]> = {
     PermissionEnum.CANCEL_BILL,
     PermissionEnum.VIEW_TAX,
   ],
-  [RoleEnum.CUSTOMER]: [
+  [RoleEnum.END_USER]: [
     PermissionEnum.VIEW_PROFILE,
     PermissionEnum.VIEW_MENU,
     PermissionEnum.CREATE_ORDER,
@@ -152,13 +184,13 @@ const TECHNICAL_ROLES = new Set([
 
 export function normalizeRoles(
   rawRoles?: string[] | null,
-  selectedRoleType?: 'customer' | 'admin'
+  _selectedRoleType?: 'customer' | 'admin'
 ): string[] {
   if (!rawRoles || rawRoles.length === 0) {
-    return selectedRoleType === 'customer' ? ['CUSTOMER'] : ['OWNER'];
+    return [];
   }
 
-  // Filter out internal Keycloak technical scopes and system realm roles
+  // Filter out internal Keycloak technical scopes and system realm roles without inventing privileges
   const cleaned = rawRoles.filter((r) => {
     if (!r) return false;
     const upper = r.toUpperCase();
@@ -167,30 +199,17 @@ export function normalizeRoles(
     return true;
   });
 
-  const isRestrictedRole = cleaned.some((r) =>
-    ['MANAGER', 'STAFF', 'CUSTOMER'].includes(r.toUpperCase())
-  );
-
-  const result = [...cleaned];
-  if (selectedRoleType === 'customer') {
-    if (!result.some((r) => r.toUpperCase() === 'CUSTOMER')) {
-      result.push('CUSTOMER');
-    }
-  } else {
-    if (!isRestrictedRole && !result.some((r) => ['OWNER', 'TENANT_ADMIN', 'SUPER_ADMIN', 'MANAGER'].includes(r.toUpperCase()))) {
-      result.unshift('OWNER');
-    }
-  }
+  const result = Array.from(new Set(cleaned));
 
   // Prioritize well-known business roles so the primary role is always at index 0
   const rolePriority = [
     'SUPER_ADMIN',
     'SUPERADMIN',
+    'CUSTOMER',
     'OWNER',
-    'TENANT_ADMIN',
     'MANAGER',
     'STAFF',
-    'CUSTOMER',
+    'END_USER',
   ];
   result.sort((a, b) => {
     const idxA = rolePriority.indexOf(a.toUpperCase());
@@ -198,7 +217,7 @@ export function normalizeRoles(
     return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
   });
 
-  return result.length > 0 ? result : (selectedRoleType === 'customer' ? ['CUSTOMER'] : ['OWNER']);
+  return result;
 }
 
 export function hasRole(
@@ -211,7 +230,11 @@ export function hasRole(
 }
 
 export function isOwner(roles: string[] | undefined | null): boolean {
-  return hasRole(roles, RoleEnum.OWNER) || hasRole(roles, RoleEnum.SUPER_ADMIN);
+  return (
+    hasRole(roles, RoleEnum.CUSTOMER) ||
+    hasRole(roles, RoleEnum.OWNER) ||
+    hasRole(roles, RoleEnum.SUPER_ADMIN)
+  );
 }
 
 export function isManager(roles: string[] | undefined | null): boolean {
@@ -223,23 +246,17 @@ export function isStaff(roles: string[] | undefined | null): boolean {
 }
 
 export function isCustomer(roles: string[] | undefined | null): boolean {
-  return hasRole(roles, RoleEnum.CUSTOMER);
+  return hasRole(roles, RoleEnum.END_USER);
 }
 
 export function isTenantAdmin(roles: string[] | undefined | null): boolean {
-  if (!roles || roles.length === 0) return true;
-  const adminRoles = ['OWNER', 'MANAGER', 'SUPER_ADMIN', 'SUPERADMIN', 'TENANT_ADMIN', 'ADMIN'];
-  // If user only has technical roles (e.g. offline_access, default-roles-erp-realm), grant admin access
-  const hasBusinessRoles = roles.some((r) =>
-    !TECHNICAL_ROLES.has(r.toUpperCase()) && !r.toUpperCase().startsWith('DEFAULT-ROLES-')
-  );
-  if (!hasBusinessRoles) return true;
+  if (!roles || roles.length === 0) return false;
+  const adminRoles = ['CUSTOMER', 'OWNER', 'MANAGER', 'STAFF', 'SUPER_ADMIN', 'SUPERADMIN'];
   return roles.some((r) => adminRoles.includes(r.toUpperCase()));
 }
 
 export function isCustomerAuthorized(roles: string[] | undefined | null): boolean {
-  if (!roles || roles.length === 0) return true;
-  // Any authenticated customer or owner can use the customer portal
-  return true;
+  if (!roles || roles.length === 0) return false;
+  return roles.some((r) => r.toUpperCase() === RoleEnum.END_USER);
 }
 
