@@ -708,7 +708,7 @@ export const AdminOrdersPage: React.FC = () => {
                 onClick={() => setStatusFilter(st)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all whitespace-nowrap ${
                   statusFilter === st
-                    ? 'bg-primary text-background font-semibold shadow-gold-glow'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-gold-glow'
                     : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
                 }`}
               >
@@ -1250,7 +1250,7 @@ export const AdminOrdersPage: React.FC = () => {
                           <div
                             className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
                               isCurrent
-                                ? 'bg-primary text-background ring-4 ring-primary/20 shadow-gold-glow scale-110'
+                                ? 'bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-gold-glow scale-110'
                                 : isPassed
                                 ? 'bg-primary/20 text-primary border border-primary/40'
                                 : 'bg-surface border border-border text-muted/60'

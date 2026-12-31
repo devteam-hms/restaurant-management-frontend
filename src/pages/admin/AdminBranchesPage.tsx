@@ -432,7 +432,7 @@ export const AdminBranchesPage: React.FC = () => {
           <button
             onClick={() => setSelectedRestaurantId('')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all ${selectedRestaurantId === ''
-                ? 'bg-primary text-background font-semibold shadow-gold-glow'
+                ? 'bg-primary text-primary-foreground font-semibold shadow-gold-glow'
                 : 'bg-surface text-muted hover:text-foreground border border-border'
               }`}
           >
@@ -443,7 +443,7 @@ export const AdminBranchesPage: React.FC = () => {
               key={r.restaurant_id}
               onClick={() => setSelectedRestaurantId(r.restaurant_id)}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all whitespace-nowrap ${selectedRestaurantId === r.restaurant_id
-                  ? 'bg-primary text-background font-semibold shadow-gold-glow'
+                  ? 'bg-primary text-primary-foreground font-semibold shadow-gold-glow'
                   : 'bg-surface text-muted hover:text-foreground border border-border'
                 }`}
             >

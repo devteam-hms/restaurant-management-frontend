@@ -317,7 +317,7 @@ export const RoleWizardModal: React.FC<RoleWizardModalProps> = ({
                   <span
                     className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
                       checked
-                        ? 'bg-primary border-primary text-background'
+                        ? 'bg-primary border-primary text-primary-foreground'
                         : 'border-border-hover bg-surface-secondary'
                     }`}
                   >
@@ -378,7 +378,7 @@ export const RoleWizardModal: React.FC<RoleWizardModalProps> = ({
                   }}
                   className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
                     isCurrent
-                      ? 'bg-primary text-background shadow-sm'
+                      ? 'bg-primary text-primary-foreground shadow-sm'
                       : isCompleted
                         ? 'bg-success/15 text-success'
                         : 'text-muted hover:text-foreground'

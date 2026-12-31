@@ -435,7 +435,7 @@ export const TenantRegistrationPage: React.FC = () => {
                     <div
                       key={item.step}
                       className={`py-2 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 text-center transition-colors ${isCurrent
-                        ? 'bg-primary text-background shadow-sm'
+                        ? 'bg-primary text-primary-foreground shadow-sm'
                         : isDone
                           ? 'bg-success/15 text-success'
                           : 'text-muted'

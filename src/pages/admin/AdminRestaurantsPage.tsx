@@ -356,7 +356,7 @@ export const AdminRestaurantsPage: React.FC = () => {
                     onClick={() => setImageUrl(preset.url)}
                     className={`px-2.5 py-1 text-xs rounded-lg border transition-all ${
                       imageUrl === preset.url
-                        ? 'bg-primary text-background font-semibold border-primary shadow-sm'
+                        ? 'bg-primary text-primary-foreground font-semibold border-primary shadow-sm'
                         : 'bg-surface-secondary text-muted hover:text-foreground border-border hover:border-primary/40'
                     }`}
                   >

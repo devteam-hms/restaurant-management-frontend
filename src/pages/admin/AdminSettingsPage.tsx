@@ -6,9 +6,11 @@ import {
   RefreshCw,
   Award,
   Save,
+  Palette,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useTenant } from '@/context/TenantContext';
+import { BRAND_PRESETS, useTheme } from '@/context/ThemeContext';
 import { loyaltyService } from '@/services/loyalty.service';
 import { restaurantService } from '@/services/restaurant.service';
 import { RestaurantItem } from '@/types/restaurant';
@@ -22,6 +24,7 @@ import { extractErrorMessage } from '@/utils/apiError';
 export const AdminSettingsPage: React.FC = () => {
   const { user } = useAuth();
   const { tenant, tenantId, isLoading, error, refreshTenant, updateTenant } = useTenant();
+  const { brandPreset, customAccentHex, setBrandPreset, setCustomAccentHex } = useTheme();
 
   const [tenantName, setTenantName] = useState('');
   const [tenantDescription, setTenantDescription] = useState('');
@@ -342,6 +345,78 @@ export const AdminSettingsPage: React.FC = () => {
                 {user?.id || user?.keycloak_id || 'Verified Keycloak Principal'}
               </p>
             </div>
+          </div>
+        </div>
+
+        {/* 3.5 BRAND APPEARANCE & PERSONALIZATION */}
+        <div className="rounded-2xl border border-border bg-surface p-8 shadow-luxury space-y-5">
+          <div className="flex items-center gap-3 pb-4 border-b border-border/80">
+            <span className="text-xs font-bold text-primary font-serif tracking-wider flex items-center justify-center w-9 h-9 rounded-full border border-primary/40 bg-primary/10 shrink-0">
+              <Palette className="w-4 h-4 text-primary" />
+            </span>
+            <div>
+              <h3 className="font-serif text-2xl font-normal text-foreground">
+                Brand Color & Theme Style
+              </h3>
+              <p className="text-xs text-muted">
+                Choose a curated hospitality accent or set your own restaurant brand color
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {BRAND_PRESETS.map((preset) => {
+              const active = brandPreset === preset.key;
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => setBrandPreset(preset.key)}
+                  className={`flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all ${
+                    active
+                      ? 'border-primary bg-primary/10 ring-1 ring-primary'
+                      : 'border-border bg-surface-secondary hover:border-primary/40'
+                  }`}
+                >
+                  <span
+                    className="w-6 h-6 rounded-full shrink-0 border border-black/10"
+                    style={{ backgroundColor: preset.hex }}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground truncate">{preset.label}</p>
+                    <p className="text-[10px] font-mono text-muted">{preset.hex}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-border/60">
+            <label className="flex items-center gap-3 text-xs text-foreground cursor-pointer">
+              <input
+                type="color"
+                value={customAccentHex}
+                onChange={(e) => setCustomAccentHex(e.target.value)}
+                className="w-9 h-9 rounded-lg border border-border cursor-pointer bg-transparent p-0.5"
+              />
+              <span>
+                <strong className="block">Custom Brand Color</strong>
+                <span className="text-[11px] text-muted font-mono">
+                  {brandPreset === 'custom' ? `Active: ${customAccentHex}` : 'Pick any custom accent hex'}
+                </span>
+              </span>
+            </label>
+
+            {brandPreset !== 'sage' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setBrandPreset('sage')}
+              >
+                Reset to Default
+              </Button>
+            )}
           </div>
         </div>
 

@@ -39,9 +39,9 @@ export default {
         sans: ['var(--font-family-base)', 'sans-serif'],
       },
       boxShadow: {
-        'luxury': '0 15px 35px -10px rgba(0, 0, 0, 0.35), 0 0 1px 1px rgb(var(--primary) / 0.1)',
-        'luxury-hover': '0 25px 45px -10px rgba(0, 0, 0, 0.45), 0 0 15px 1px rgb(var(--primary) / 0.25)',
-        'gold-glow': '0 0 25px rgb(var(--primary) / 0.35)',
+        'luxury': '0 4px 14px -2px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05)',
+        'luxury-hover': '0 10px 24px -4px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06)',
+        'gold-glow': '0 4px 14px rgb(var(--primary) / 0.22)',
       },
       backgroundImage: {
         'gold-gradient': 'linear-gradient(135deg, rgb(var(--primary)) 0%, rgb(var(--primary-hover)) 50%, rgb(var(--primary-dark)) 100%)',

@@ -845,7 +845,7 @@ export const AdminUsersPage: React.FC = () => {
               type="button"
               onClick={() => setActiveTab('employees')}
               className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors flex items-center gap-2 ${activeTab === 'employees'
-                ? 'bg-primary text-background shadow-sm'
+                ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'bg-surface border border-border text-muted hover:text-foreground'
                 }`}
             >
@@ -860,7 +860,7 @@ export const AdminUsersPage: React.FC = () => {
               type="button"
               onClick={() => setActiveTab('invitations')}
               className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors flex items-center gap-2 ${activeTab === 'invitations'
-                ? 'bg-primary text-background shadow-sm'
+                ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'bg-surface border border-border text-muted hover:text-foreground'
                 }`}
             >

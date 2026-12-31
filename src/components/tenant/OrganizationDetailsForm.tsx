@@ -109,7 +109,7 @@ export const OrganizationDetailsForm: React.FC<OrganizationDetailsFormProps> = (
                       active ? 'border-primary bg-primary' : 'border-border-hover'
                     }`}
                   >
-                    {active && <span className="w-1.5 h-1.5 rounded-full bg-background" />}
+                    {active && <span className="w-1.5 h-1.5 rounded-full bg-primary-foreground" />}
                   </span>
                 </div>
                 <p className="text-[11px] text-muted mt-1 leading-relaxed">{plan.description}</p>

@@ -30,7 +30,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   const variantStyles = {
     primary:
-      'bg-primary text-[#0c0b0a] font-semibold hover:bg-primary-hover shadow-gold-glow hover:shadow-luxury-hover border border-primary/40',
+      'bg-primary text-primary-foreground font-semibold hover:bg-primary-hover shadow-gold-glow hover:shadow-luxury-hover border border-primary/40',
     secondary:
       'bg-surface-secondary text-foreground hover:bg-surface-tertiary border border-border hover:border-primary/40',
     outline:

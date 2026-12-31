@@ -29,8 +29,8 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         size === 'sm' && 'p-1.5 text-xs',
         className
       )}
-      aria-label={isDark ? 'Switch to Warm Ivory Light Theme' : 'Switch to Luxury Dark Theme'}
-      title={isDark ? 'Switch to Warm Ivory Light Theme' : 'Switch to Luxury Dark Theme'}
+      aria-label={isDark ? 'Switch to Crisp Light Theme' : 'Switch to Charcoal Dark Theme'}
+      title={isDark ? 'Switch to Crisp Light Theme' : 'Switch to Charcoal Dark Theme'}
     >
       <div className="relative w-4 h-4 flex items-center justify-center">
         <AnimatePresence mode="wait" initial={false}>

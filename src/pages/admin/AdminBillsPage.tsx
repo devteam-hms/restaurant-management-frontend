@@ -392,7 +392,7 @@ export const AdminBillsPage: React.FC = () => {
                 key={st}
                 onClick={() => setPaymentStatusFilter(st)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium tracking-wide transition-all whitespace-nowrap ${paymentStatusFilter === st
-                  ? 'bg-primary text-background font-semibold shadow-gold-glow'
+                  ? 'bg-primary text-primary-foreground font-semibold shadow-gold-glow'
                   : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
                   }`}
               >
